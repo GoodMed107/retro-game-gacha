@@ -355,3 +355,15 @@ nav button.on { box-shadow: 3px 3px 0 #e0303a; }
   #pool-modal .pg > span { width: 100%; }
   .pm-box { padding: 14px 12px 16px; }
 }
+
+/* ===== まわすボタン：1回をまんなかに大きく、10連・30連・100連はその下に小さく ===== */
+#plans { grid-template-columns: repeat(3, 8.4em); gap: 14px 8px; }
+#plans .plan.p1 { grid-column: 1 / -1; justify-self: center; width: 15em; min-height: 4.4em; font-size: 22px; }
+#plans .plan.p1 small { font-size: 12px; }
+#plans .plan:not(.p1) { font-size: 13px; min-height: 3.2em; padding: .35em .4em; }
+#plans .plan:not(.p1) small { font-size: 9.5px; }
+@media (max-width: 600px) {
+  #plans { grid-template-columns: repeat(3, 1fr); gap: 12px 6px; }
+  #plans .plan.p1 { width: 100%; max-width: 15em; font-size: 20px; }
+  #plans .plan:not(.p1) { font-size: 12px; }
+}
