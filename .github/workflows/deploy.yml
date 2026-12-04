@@ -1,0 +1,95 @@
+# IGDBからゲームデータを取ってガチャ用ファイルを作り、GitHub Pagesに公開する。
+# - 毎週月曜（日本時間 朝6時）：IGDBから全件取り直して公開
+# - main に push したとき：前回取ったデータを使い回して、画面だけ公開し直す（取得しないので数分で終わる）
+# - 手動（Actions タブ → Run workflow）：「IGDBから取り直す」を選べる
+# 必要な設定：Settings → Secrets and variables → Actions に IGDB_CLIENT_ID と IGDB_CLIENT_SECRET
+#             Settings → Pages → Source を「GitHub Actions」
+name: build and deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 21 * * 0"   # UTCの日曜21時＝日本時間の月曜6時
+  workflow_dispatch:
+    inputs:
+      refresh:
+        description: "IGDBから取り直す"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # キーを「Repository secrets」と「github-pages の Environment secrets」のどちらに入れても読めるようにする
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # 前回取ったIGDBの元データ（なければ取得する）
+      - name: restore IGDB data
+        id: raw
+        uses: actions/cache/restore@v4
+        with:
+          path: tools/raw
+          key: igdb-raw-${{ github.run_id }}
+          restore-keys: igdb-raw-
+
+      - name: fetch from IGDB
+        id: fetch
+        if: github.event_name == 'schedule' || inputs.refresh || steps.raw.outputs.cache-matched-key == '' || hashFiles('tools/raw/jp_covers.jsonl') == ''
+        env:
+          IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
+          # 間違って Variables タブに入れていないかの確認用（値そのものは渡さない）
+          IGDB_IN_VARIABLES: ${{ (vars.IGDB_CLIENT_ID != '' || vars.IGDB_CLIENT_SECRET != '') && 'yes' || '' }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          rm -rf tools/raw
+          cd tools && python fetch_igdb.py
+
+      - name: save IGDB data
+        if: steps.fetch.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: tools/raw
+          key: igdb-raw-${{ github.run_id }}
+
+      - name: build gacha data
+        run: cd tools && python build_gacha.py
+
+      # 公開するのは画面と data/ だけ（tools/ や元データは載せない）
+      - name: collect site files
+        run: |
+          mkdir _site
+          cp index.html style.css app.js _site/
+          cp -r data _site/data
+          du -sh _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

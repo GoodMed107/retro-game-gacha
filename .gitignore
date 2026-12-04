@@ -1,0 +1,9 @@
+# APIキー（絶対に公開しない）
+tools/.env
+# IGDBから取った元データ（大きい・再取得できる）
+tools/raw/
+__pycache__/
+*.log
+# ガチャ用ファイルは GitHub Actions が作る
+data/
+.claude/
