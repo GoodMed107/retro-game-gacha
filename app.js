@@ -276,6 +276,11 @@ async function pull(plan) {
   $("#result-head").hidden = false;
   $("#open-all").hidden = n === 1;
   $("#share").hidden = false;
+  // 出たカードが見えるように。カードの上と「1回まわす」（その下）が1画面に入るなら、両方見える位置へ
+  const y = sel => $(sel).getBoundingClientRect();
+  const top = y("#result-head").top + scrollY - 12, cardTop = y("#result").top + scrollY - 8;
+  const bottom = y("#plans .p1").bottom + scrollY + 14;
+  scrollTo({top: bottom - cardTop <= innerHeight ? Math.max(top, bottom - innerHeight) : top, behavior: "smooth"});
   setBusy(false);
   if (n === 1) setTimeout(() => flip($("#result .card")), 250);
   if (!plan.cost && FREE_PULL_REWARD) addPoints(FREE_PULL_REWARD, "1回まわした");

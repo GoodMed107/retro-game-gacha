@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://images.igdb.com">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261204154135">
+<link rel="stylesheet" href="style.css?v=20261205182346">
 </head>
 <body data-build="20261204103053">
 <header>
@@ -35,14 +35,6 @@
   </div>
 
   <section id="tab-gacha" class="on">
-    <div id="machine">
-      <div class="m-title"><span id="m-name">…</span><small id="m-sub"></small></div>
-      <div class="m-points">もっているポイント <b class="pt-now">0</b> pt</div>
-      <div class="m-buttons" id="plans"></div>
-      <div class="m-buttons" id="unlock" hidden></div>
-      <div class="m-stats"><span>回した回数 <b id="st-pulls">0</b></span><span>図鑑 <b id="st-own">0</b> / <b id="st-total">0</b></span><span>LR <b id="st-lr">0</b> / <b id="st-lrall">0</b></span></div>
-    </div>
-
     <div id="result-head" hidden>
       <div id="summary"></div>
       <button id="open-all" class="ghost">全部めくる</button>
@@ -59,6 +51,14 @@
         <a id="download" class="btn" download="retro-gacha.png">画像を保存</a>
         <button id="share-image" class="ghost" hidden>画像をシェア</button>
       </div>
+    </div>
+    <!-- まわすボタンは結果のカードの下 -->
+    <div id="machine">
+      <div class="m-title"><span id="m-name">…</span><small id="m-sub"></small></div>
+      <div class="m-points">もっているポイント <b class="pt-now">0</b> pt</div>
+      <div class="m-buttons" id="plans"></div>
+      <div class="m-buttons" id="unlock" hidden></div>
+      <div class="m-stats"><span>回した回数 <b id="st-pulls">0</b></span><span>図鑑 <b id="st-own">0</b> / <b id="st-total">0</b></span><span>LR <b id="st-lr">0</b> / <b id="st-lrall">0</b></span></div>
     </div>
   </section>
 
@@ -106,6 +106,6 @@
   ファンが作った非公式・非営利の遊びです。各ゲームの名称・画像の権利は各社に帰属します。
 </footer>
 
-<script src="app.js?v=20261204154135"></script>
+<script src="app.js?v=20261205182346"></script>
 </body>
 </html>

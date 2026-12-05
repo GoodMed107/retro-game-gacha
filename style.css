@@ -370,3 +370,9 @@ nav button.on { box-shadow: 3px 3px 0 #e0303a; }
   #plans .plan.p1 { width: 100%; max-width: 15em; font-size: 20px; }
   #plans .plan:not(.p1) { font-size: 12px; }
 }
+
+/* ===== 結果のカードが上、ガチャ台（まわすボタン）がその下 ===== */
+#result-head { scroll-margin-top: 12px; }
+#tab-gacha #machine { margin-top: 18px; }
+#share { margin-top: 14px; }
+#result.one .card { width: 220px; }
