@@ -328,8 +328,11 @@ nav button.on { box-shadow: 3px 3px 0 #e0303a; }
 .chip.locked.on { background: #3a3550; color: #ffe14d; border-color: #ffe14d; opacity: 1; }
 #unlock { flex-direction: column; align-items: center; gap: 8px; }
 .lock-note { margin: 0; font-family: var(--dot); color: var(--sub); text-align: center; }
-.plan.unlock { background: #ffe14d; color: #1a1300; box-shadow: 0 4px 0 #8a6d00; min-width: 14em; }
-.plan.unlock small { display: block; }
+.lock-note.small { font-size: 13px; }
+.lock-bar { width: min(18em, 80%); height: 12px; background: #15132a; border: 2px solid #3a3550; }
+.lock-bar i { display: block; height: 100%; background: #ffe14d; }
+#pm-next { color: #ffe14d; }
+#pm-next b { font-family: var(--dot); font-weight: 400; font-size: 16px; }
 
 /* ===== 機種えらび（ボタン → ウィンドウ） ===== */
 #pool-bar { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 0; font-family: var(--dot); }

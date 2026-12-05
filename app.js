@@ -38,12 +38,23 @@ const PLANS = [                 // まわし方：回数・使うポイント・
   {n: 100, cost: 900, sure: "UR"},
 ];
 if (typeof S.points !== "number") { S.points = POINTS_START; save(); }
-// ---------- 機種の開放（はじめはアーケードだけ。ほかの機種はポイントで、好きな順に開放する） ----------
-const START_POOLS = ["arcade"];                                  // はじめから回せる機種
-const UNLOCK_COST = n => n < 300 ? 150 : n < 1000 ? 300 : 500;   // 機種の値段（カードの枚数で3段階）
-const MIX_MIN = 2;                                               // 「開放した機種ぜんぶ」は何機種開放したら回せるか
-if (!Array.isArray(S.unlocked)) { S.unlocked = [...START_POOLS]; save(); }
-const isLocked = key => key === "all" ? S.unlocked.length < MIX_MIN : !S.unlocked.includes(key);
+// ---------- 機種の開放（はじめはアーケードだけ。図鑑の合計枚数がふえると、発売順に自動で開放） ----------
+const UNLOCK_ORDER = ["arcade", "pc88", "pc98", "fc", "sg", "msx", "x68k", "pce", "md", "towns", "gb", "neogeo",   // 日本の発売順
+  "gg", "sfc", "mcd", "3do", "ss", "ps", "pcfx", "n64", "gbc", "ngp", "dc", "ws", "ps2", "gba", "gc", "xbox"];
+const UNLOCK_AT = k => 5 * k * (k + 3) / 2;   // k番目（アーケードの次が1）の機種を開くのに要る図鑑の枚数：10, 25, 45, 70…
+const MIX_MIN = 2;                            // 「開放した機種ぜんぶ」は何機種開放したら回せるか
+delete S.unlocked;                            // 前の版（ポイントで開放）の名残
+const order = () => [...UNLOCK_ORDER.filter(k => M.pools.some(p => p.key === k)),
+  ...M.pools.map(p => p.key).filter(k => k !== "all" && !UNLOCK_ORDER.includes(k))];
+const dexTotal = () => new Set(Object.values(S.own).flatMap(o => Object.keys(o))).size;   // 図鑑の合計（全機種・重複なし）
+function openCount(total = dexTotal()) {
+  const o = order(); let k = 1;
+  while (k < o.length && total >= UNLOCK_AT(k)) k++;
+  return k;
+}
+const unlockedKeys = () => order().slice(0, openCount());
+const needOf = key => UNLOCK_AT(order().indexOf(key));   // その機種を開くのに要る図鑑の枚数
+const isLocked = key => key === "all" ? openCount() < MIX_MIN : order().indexOf(key) >= openCount();
 // ポイントを増やす（ためる方法はここを呼ぶ：例 addPoints(50, "ログインボーナス")）
 function addPoints(n, why = "") {
   S.points = Math.max(0, S.points + n); save();
@@ -98,7 +109,8 @@ function cutsOf(n) {
 }
 // 開放した機種ぜんぶ：開放した機種のカードをまぜて、全体の人気順（all.json）に並べ、レア度を決め直す
 async function loadMix(meta) {
-  const keys = M.pools.filter(p => p.key !== "all" && S.unlocked.includes(p.key)).map(p => p.key);
+  const open = unlockedKeys();
+  const keys = M.pools.filter(p => p.key !== "all" && open.includes(p.key)).map(p => p.key);
   const [order, ...lists] = await Promise.all(["all", ...keys].map(cached));
   const row = new Map();
   lists.forEach(l => l.forEach(c => { if (!row.has(C.id(c))) row.set(C.id(c), c); }));
@@ -126,10 +138,13 @@ function renderPicker() {
   $("#picker").innerHTML = groups.map(g => `<div class="pg"><span>${esc(g.name || "まとめて")}</span>` +
     g.pools.map(p => `<button class="chip${p.key === "all" ? " all" : ""}${isLocked(p.key) ? " locked" : ""}${P && P.key === p.key ? " on" : ""}" data-key="${p.key}"
       title="${isLocked(p.key) ? "まだ開放していない" : ""}">${isLocked(p.key) ? "🔒" : ""}${esc(p.name)}${!isLocked(p.key) ? ""
-        : p.key === "all" ? `<small>${MIX_MIN}機種から</small>` : `<small>${fmt(UNLOCK_COST(p.n))}pt</small>`}</button>`).join("") + "</div>").join("");
+        : p.key === "all" ? `<small>${MIX_MIN}機種から</small>` : `<small>図鑑${fmt(needOf(p.key))}枚</small>`}</button>`).join("") + "</div>").join("");
   $$("#picker .chip").forEach(b => b.onclick = () => { closePicker(); selectPool(b.dataset.key); });
   const all = M.pools.filter(p => p.key !== "all");
   $("#pool-count").textContent = `開放 ${all.filter(p => !isLocked(p.key)).length}/${all.length}`;
+  const o = order(), k = openCount(), t = dexTotal();
+  $("#pm-next").innerHTML = k >= o.length ? "ぜんぶの機種を開放した！"
+    : `つぎは <b>${esc(M.pools.find(p => p.key === o[k]).name)}</b>（図鑑あと${fmt(UNLOCK_AT(k) - t)}枚）`;
 }
 // 機種えらびのウィンドウ
 const openPicker = () => { renderPicker(); $("#pool-modal").classList.add("on"); };
@@ -148,12 +163,6 @@ function renderPlans() {
 }
 function renderPoints() {
   $$(".pt-now").forEach(el => el.textContent = fmt(S.points));
-  const u = $("#unlock .unlock");
-  if (u) {
-    const short = +u.dataset.cost - S.points;
-    u.disabled = busy || short > 0;
-    u.querySelector("small").textContent = short > 0 ? `あと${fmt(short)}pt` : `開放するとこの機種で回せる`;
-  }
   $$("#plans .plan").forEach(b => {
     const p = PLANS[+b.dataset.k], short = p.cost - S.points;
     b.disabled = busy || short > 0;
@@ -162,27 +171,29 @@ function renderPoints() {
   });
 }
 function setBusy(on) { busy = on; renderPoints(); }
-// まだ開放していない機種：まわすボタンのかわりに「開放する」ボタン
+// まだ開放していない機種：まわすボタンのかわりに、あと何枚で開くかを出す
 function renderLock() {
   const lock = !!P && isLocked(P.key);
   $("#plans").hidden = lock; $("#unlock").hidden = !lock;
-  $("#unlock").innerHTML = !lock ? "" : P.key === "all"
-    ? `<p class="lock-note">機種を${MIX_MIN}つ以上開放すると、開放した機種のカードをまぜて回せる（いま${S.unlocked.length}機種）</p>`
-    : `<p class="lock-note">🔒 ${esc(P.name)}はまだ開放していない</p>
-       <button class="pull plan unlock" data-cost="${UNLOCK_COST(P.n)}"><span>${fmt(UNLOCK_COST(P.n))}ptで開放する</span><small></small></button>`;
-  const b = $("#unlock .unlock");
-  if (b) b.onclick = () => unlock(P.key);
-  renderPoints();
+  if (!lock) { $("#unlock").innerHTML = ""; return; }
+  const t = dexTotal(), need = P.key === "all" ? UNLOCK_AT(MIX_MIN - 1) : needOf(P.key);
+  const prev = P.key === "all" ? "" : M.pools.find(p => p.key === order()[order().indexOf(P.key) - 1]).name;
+  $("#unlock").innerHTML = `<p class="lock-note">🔒 ${P.key === "all" ? `機種が${MIX_MIN}つ開放されると、開放した機種のカードをまぜて回せる`
+      : `${esc(P.name)}は図鑑が${fmt(need)}枚になると開放（${esc(prev)}のつぎ）`}</p>
+    <div class="lock-bar"><i style="width:${Math.min(100, t / need * 100)}%"></i></div>
+    <p class="lock-note small">図鑑 いま${fmt(t)}枚 · あと${fmt(need - t)}枚</p>`;
 }
-function unlock(key) {
-  const p = M.pools.find(x => x.key === key), cost = UNLOCK_COST(p.n);
-  if (busy || !isLocked(key) || S.points < cost) return;
-  S.points -= cost; S.unlocked.push(key); save();
-  toast(`${p.name}を開放！　-${fmt(cost)}pt`);
-  SE.UR();
-  const m = $("#machine"); m.classList.toggle("shake", false); void m.offsetWidth; m.classList.add("shake");
+// カードがふえて新しい機種が開いたら知らせる（before＝まわす前の開放数）
+function announceUnlock(before) {
+  const now = openCount();
+  if (now <= before) return;
+  const names = order().slice(before, now).map(k => M.pools.find(p => p.key === k).name);
+  setTimeout(() => {
+    toast(`🔓 ${names.join("・")}が開放された！`);
+    SE.UR();
+  }, 1300);
   renderPicker();
-  selectPool(key);
+  if (P.key === "all") $("#m-sub").textContent = `開放した機種がふえた！つぎに回すと${now}機種がまざる`;
 }
 
 async function selectPool(key, {keepHash = false} = {}) {
@@ -200,7 +211,7 @@ async function selectPool(key, {keepHash = false} = {}) {
   if (!keepHash) history.replaceState(null, "", P.key === "all" ? location.pathname + location.search : `#p=${P.key}`);
   $("#m-name").textContent = P.name;
   $("#m-sub").textContent = P.key === "all" ? `開放した${P.mix.length}機種の ${fmt(P.n)}本から出る`
-    : isLocked(P.key) ? `${P.name}の人気上位 ${fmt(P.n)}本 · ${fmt(UNLOCK_COST(P.n))}ptで開放` : `${P.name}の人気上位 ${fmt(P.n)}本から出る`;
+    : isLocked(P.key) ? `${P.name}の人気上位 ${fmt(P.n)}本 · 図鑑${fmt(needOf(P.key))}枚で開放` : `${P.name}の人気上位 ${fmt(P.n)}本から出る`;
   $$(".d-name").forEach(el => el.textContent = P.name);
   setBusy(false);
   renderLock();
@@ -223,7 +234,9 @@ const preload = src => new Promise(res => { const im = new Image(); im.onload = 
 
 async function pull(plan) {
   if (busy || !P || isLocked(P.key) || S.points < plan.cost) return;
+  if (P.key === "all" && P.mix.length !== openCount()) await selectPool("all", {keepHash: true});   // 開放した機種がふえていたら、まぜ直す
   stopOpening();
+  const opened = openCount();
   S.points -= plan.cost;
   if (plan.cost) toast(`-${fmt(plan.cost)}pt`);
   const n = plan.n, sure = plan.sure ? P.cut[rank(plan.sure)] : 0;   // 確定枠：人気順位がこの数より上のカードから
@@ -267,6 +280,7 @@ async function pull(plan) {
   if (n === 1) setTimeout(() => flip($("#result .card")), 250);
   if (!plan.cost && FREE_PULL_REWARD) addPoints(FREE_PULL_REWARD, "1回まわした");
   renderStats();
+  announceUnlock(opened);
 }
 
 function cardHTML(i, {isNew = false, open = false, unknown = false, count = 0} = {}) {
@@ -712,6 +726,6 @@ window.addEventListener("hashchange", () => { const k = hashPool(); if (k && (!P
   renderPlans();
   const k = hashPool();
   const ok = x => x && M.pools.some(p => p.key === x);
-  const start = ok(k) ? k : ok(S.pool) && !isLocked(S.pool) ? S.pool : S.unlocked.find(ok) || M.pools[0].key;   // 開放していない機種では始めない
+  const start = ok(k) ? k : ok(S.pool) && !isLocked(S.pool) ? S.pool : unlockedKeys()[0];   // 開放していない機種では始めない
   selectPool(start, {keepHash: !k});
 })();

@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://images.igdb.com">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261204103053">
+<link rel="stylesheet" href="style.css?v=20261204154135">
 </head>
 <body data-build="20261204103053">
 <header>
   <h1><span class="logo">RETRO GACHA</span><small>レトロゲームガチャ</small></h1>
-  <p class="lead">ファミコンからPS2まで。レトロ機を選んで回すと、日本で出たゲームがカードで出てくる。はじめはアーケードだけ、ほかの機種はポイントで開放していく。レア度は <b>IGDBの人気度</b> で決まる。</p>
+  <p class="lead">ファミコンからPS2まで。レトロ機を選んで回すと、日本で出たゲームがカードで出てくる。はじめはアーケードだけ。図鑑のカードがふえると、ほかの機種が発売順に開放されていく。レア度は <b>IGDBの人気度</b> で決まる。</p>
   <button id="mute" class="ghost" title="効果音">♪ ON</button>
 </header>
 
@@ -97,7 +97,7 @@
 <div id="pool-modal"><div class="pm-box" role="dialog" aria-label="機種をえらぶ">
   <button class="close" aria-label="閉じる">×</button>
   <h3>機種をえらぶ</h3>
-  <p class="pm-note">もっているポイント <b class="pt-now">0</b> pt　·　🔒の機種はポイントで開放できる</p>
+  <p class="pm-note">🔒の機種は、図鑑のカード（全機種の合計）がふえると発売順に開放される<br><span id="pm-next"></span></p>
   <div id="picker"></div>
 </div></div>
 
@@ -106,6 +106,6 @@
   ファンが作った非公式・非営利の遊びです。各ゲームの名称・画像の権利は各社に帰属します。
 </footer>
 
-<script src="app.js?v=20261204103053"></script>
+<script src="app.js?v=20261204154135"></script>
 </body>
 </html>
