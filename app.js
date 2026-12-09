@@ -131,11 +131,97 @@ function beep(freqs, dur = .07, type = "square") {
 const SE = {
   N: () => beep([660], .06), R: () => beep([660, 880], .06), SR: () => beep([660, 880, 1100], .06),
   SSR: () => beep([523, 659, 784, 1047], .08), UR: () => beep([523, 659, 784, 1047, 1319], .09),
-  LR: () => beep([523, 659, 784, 1047, 784, 1047, 1319, 1568], .1),
+  LR: () => { beep([523, 659, 784, 1047, 784, 1047, 1319, 1568], .1); beep([262, 330, 392, 523, 392, 523, 659, 784], .1, "triangle"); },
+  // ためのあいだに色が1段上がったとき（上がるほど高く）
+  up: k => beep([988 * 2 ** (k / 4), 1319 * 2 ** (k / 4)], .055),
   pull: () => beep([220, 260, 300, 340, 380, 420], .05, "triangle"),
   // ためのあいだ、だんだん高くなる音
   charge: ms => beep(Array.from({length: Math.max(2, Math.round(ms / 70))}, (_, k) => 200 + k * 45), .07, "triangle"),
 };
+// ---------- 派手な演出（レアなカードをめくったとき） ----------
+// SR以上：裏は青く光るだけ。ためのあいだに 青→紫→金→虹 と色が上がっていく（どこまで上がるかで本当のレア度）
+// めくったら：SSR以上は粒が飛んでスタンプ、UR以上は画面がゆれてドン、LRは光の筋と紙吹雪
+const UP_STEPS = ["SR", "SSR", "UR", "LR"];
+const RAINBOW = ["#ff5d8f", "#ffc83d", "#4fc36f", "#3fa3ff", "#c46bff"];
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const cssColor = r => getComputedStyle(document.documentElement).getPropertyValue(`--${r}`).trim() || "#fff";
+let fxLayer = null, lastStamp = 0;
+function fxRoot() {
+  if (!fxLayer) { fxLayer = document.createElement("div"); fxLayer.className = "fx-layer"; document.body.appendChild(fxLayer); }
+  return fxLayer;
+}
+function fxAdd(cls, vars, ms, text = "") {
+  const el = document.createElement("i");
+  el.className = cls; el.textContent = text;
+  Object.entries(vars).forEach(([k, v]) => el.style.setProperty(k, v));
+  fxRoot().appendChild(el);
+  setTimeout(() => el.remove(), ms);
+  return el;
+}
+// カードの真ん中から粒を飛ばす
+function burst(x, y, n, colors, power) {
+  for (let k = 0; k < n; k++) {
+    const a = Math.random() * Math.PI * 2, d = power * (.35 + Math.random() * .75), ms = 700 + Math.random() * 600;
+    fxAdd(`fx-p${Math.random() < .35 ? " star" : ""}`, {
+      "--x0": `${x}px`, "--y0": `${y}px`, "--x1": `${x + Math.cos(a) * d}px`, "--y1": `${y + Math.sin(a) * d + 70}px`,
+      "--c": colors[k % colors.length], "--s": `${5 + Math.random() * 8}px`, "--r": `${Math.random() * 720 - 360}deg`, "--d": `${ms}ms`,
+    }, ms + 50);
+  }
+}
+// 上から紙吹雪
+function confetti(n) {
+  for (let k = 0; k < n; k++) {
+    const ms = 1600 + Math.random() * 1600, dl = Math.random() * 500;
+    fxAdd("fx-c", {"--x": `${Math.random() * 100}vw`, "--dx": `${Math.random() * 160 - 80}px`, "--r": `${Math.random() * 1080 - 540}deg`,
+      "--c": RAINBOW[k % RAINBOW.length], "--d": `${ms}ms`, "--dl": `${dl}ms`}, ms + dl + 50);
+  }
+}
+// 光の筋（UR・LR）
+function rays(x, y, color) {
+  fxAdd("fx-rays", {"--x": `${x}px`, "--y": `${y}px`, "--c": color}, 1700);
+}
+// 「SSR!」などのスタンプ（続けて出るときは少しあける）
+function stamp(x, y, r) {
+  const now = performance.now();
+  if (now - lastStamp < 380) return;
+  lastStamp = now;
+  fxAdd(`fx-stamp${r === "LR" ? " rainbow" : ""}`, {"--x": `${x}px`, "--y": `${y}px`, "--c": cssColor(r)}, 1300,
+    {SSR: "SSR!", UR: "UR!!", LR: "LR!!!"}[r]);
+}
+function quake(big) {
+  const t = $("#tab-gacha");
+  t.classList.remove("quake", "quake-big"); void t.offsetWidth; t.classList.add(big ? "quake-big" : "quake");
+  setTimeout(() => t.classList.remove("quake", "quake-big"), 700);
+}
+// ドン（低い音）
+function boom(big) {
+  if (S.mute) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.type = "sine"; o.frequency.setValueAtTime(big ? 150 : 120, t); o.frequency.exponentialRampToValueAtTime(38, t + .45);
+    g.gain.setValueAtTime(big ? .4 : .28, t); g.gain.exponentialRampToValueAtTime(.001, t + .55);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .6);
+  } catch {}
+}
+// めくって表が見えたときの演出。lite：たくさんめくるとき（粒を少なく、SSRのスタンプはなし）
+function fxReveal(el, r, {lite = false} = {}) {
+  if (rank(r) > rank("SR") || !el.isConnected) return;
+  const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const n = {SR: 8, SSR: 24, UR: 40, LR: 64}[r], power = Math.max(110, b.width * ({SR: .8, SSR: 1.3, UR: 1.8, LR: 2.4}[r]));
+  if (!calm) burst(x, y, lite ? Math.ceil(n / 3) : n, r === "LR" ? RAINBOW : [cssColor(r), "#fff", cssColor(r)], power);
+  if (r === "SR") return;
+  if (!lite || rank(r) <= rank("UR")) stamp(x, b.top + b.height * .32, r);
+  if (rank(r) > rank("UR")) return;
+  if (!calm) { quake(r === "LR"); rays(x, y, r === "LR" ? "#fff" : cssColor("UR")); }
+  boom(r === "LR");
+  if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(r === "LR" ? [70, 50, 70, 50, 220] : [60]);
+  if (r === "LR" && !calm) {
+    confetti(lite ? 40 : 90);
+    const fl = $("#flash"); fl.style.background = "var(--rainbow)";
+    fl.classList.remove("go"); void fl.offsetWidth; fl.classList.add("go");
+  }
+}
 $("#mute").onclick = () => { S.mute = !S.mute; save(); $("#mute").textContent = S.mute ? "♪ OFF" : "♪ ON"; };
 $("#mute").textContent = S.mute ? "♪ OFF" : "♪ ON";
 
@@ -443,7 +529,7 @@ function cardHTML(i, {isNew = false, open = false, unknown = false, count = 0} =
 }
 // めくり方：レアなほど「ため」が長く、めくるのもゆっくり（重みを出す）。[ためる時間, めくる時間] ミリ秒
 const FLIP = {N: [0, 420], R: [0, 480], SR: [180, 620], SSR: [420, 820], UR: [700, 1050], LR: [1100, 1400]};
-function flip(el) {
+function flip(el, {lite = false} = {}) {
   if (!el || !el.isConnected || el.classList.contains("open")) return false;
   if (el.classList.contains("charging")) return true;          // ため中のクリックは無視
   const r = rarOf(+el.dataset.i), [charge, dur] = FLIP[r];
@@ -453,10 +539,22 @@ function flip(el) {
   el.style.animationDelay = "0s";                               // 配るときの時間差を、ためには使わない
   const turn = () => {
     if (!el.isConnected) return;
+    el.classList.remove("up");
     el.classList.replace("charging", "open") || el.classList.add("open");
-    setTimeout(() => el.isConnected && SE[r](), dur * .45);  // 表が見えたところで鳴らす
+    setTimeout(() => { if (el.isConnected) { SE[r](); fxReveal(el, r, {lite}); } }, dur * .45);  // 表が見えたところで
   };
-  if (charge) { el.classList.add("charging"); SE.charge(charge); setTimeout(turn, charge); }
+  if (charge) {
+    el.classList.add("charging"); SE.charge(charge); setTimeout(turn, charge);
+    // 色が 青→紫→金→虹 と、本当のレア度まで上がっていく
+    const steps = UP_STEPS.slice(0, UP_STEPS.indexOf(r) + 1);
+    steps.forEach((st, k) => setTimeout(() => {
+      if (!el.isConnected || !el.classList.contains("charging")) return;
+      el.querySelector(".back").style.setProperty("--rc", `var(--${st})`);   // 裏だけ色を変える（めくっている間もその色のまま）
+      el.classList.toggle("lr-stage", st === "LR");
+      el.classList.remove("up"); void el.offsetWidth; el.classList.add("up");
+      if (k) SE.up(k);
+    }, charge * k / steps.length));
+  }
   else turn();
   return true;
 }
@@ -477,15 +575,18 @@ $("#open-all").onclick = () => {
   if (opening) {               // スキップ
     stopOpening();
     const rest = $$("#result .card:not(.open)");
-    rest.forEach(el => { el.classList.remove("charging"); el.style.setProperty("--flip", "300ms"); el.classList.add("open"); });
-    if (rest.length) SE[rest.map(el => rarOf(+el.dataset.i)).reduce((b, r) => rank(r) < rank(b) ? r : b)]();
+    rest.forEach(el => { el.classList.remove("charging", "up"); el.style.setProperty("--flip", "300ms"); el.classList.add("open"); });
+    if (rest.length) {
+      const top = rest.reduce((a, el) => rank(rarOf(+el.dataset.i)) < rank(rarOf(+a.dataset.i)) ? el : a), r = rarOf(+top.dataset.i);
+      SE[r](); setTimeout(() => fxReveal(top, r), 150);
+    }
     return;
   }
   const cards = $$("#result .card:not(.open):not(.charging)");
   const step = cards.length > 10 ? 45 : 110;
   let t = 0;
   opening = cards.map(el => {
-    const id = setTimeout(() => flip(el), t);
+    const id = setTimeout(() => flip(el, {lite: cards.length > 10}), t);
     t += FLIP[rarOf(+el.dataset.i)][0] ? flipTime(el) + 150 : step;
     return id;
   });
