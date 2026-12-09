@@ -162,24 +162,68 @@ async function loadPool(key) {
 }
 
 // ---------- 機種えらび ----------
+// 年表ツリー：横はメーカー、縦は日本で出た年。開放の順番に線でつなぐ
+const TREE_COLS = ["アーケード", "パソコン", "任天堂", "セガ", "NEC・SNKほか", "ソニー"];
+const TREE = {   // [日本で出た年, ツリーに書く短い名前, スマホ用の略称]
+  ac1: [1978, "AC 〜84", "AC84"], pc88: [1981, "PC-88", "PC88"], pc98: [1982, "PC-98", "PC98"], fc: [1983, "ファミコン", "FC"], sg: [1983, "SG-1000", "SG"],
+  msx: [1983, "MSX", "MSX"], ac2: [1985, "AC 85〜", "AC85"], x68k: [1987, "X68000", "X68k"], pce: [1987, "PCエンジン", "PCE"], md: [1988, "メガドラ", "MD"],
+  towns: [1989, "TOWNS", "TOWNS"], gb: [1989, "ゲームボーイ", "GB"], ac3: [1990, "AC 90〜", "AC90"], neogeo: [1990, "ネオジオ", "NEO"], gg: [1990, "ゲームギア", "GG"],
+  sfc: [1990, "スーファミ", "SFC"], mcd: [1991, "メガCD", "MCD"], "3do": [1994, "3DO", "3DO"], ss: [1994, "サターン", "SS"], ps: [1994, "プレステ", "PS"],
+  pcfx: [1994, "PC-FX", "PCFX"], ac4: [1995, "AC 95〜", "AC95"], n64: [1996, "64", "N64"], gbc: [1998, "GBカラー", "GBC"], ngp: [1998, "NGP", "NGP"],
+  dc: [1998, "ドリキャス", "DC"], ws: [1999, "ワンダースワン", "WS"], ac5: [2000, "AC 2000〜", "AC00"], ps2: [2000, "PS2", "PS2"], gba: [2001, "GBA", "GBA"],
+  gc: [2001, "ゲームキューブ", "GC"], xbox: [2002, "Xbox", "Xbox"],
+};
 function renderPicker() {
-  const groups = [];
-  M.pools.forEach(p => {
-    let g = groups.find(x => x.name === p.group);
-    if (!g) groups.push(g = {name: p.group, pools: []});
-    g.pools.push(p);
+  const o = order(), k = openCount(), t = dexTotal(), fresh = isFresh();
+  const nodes = o.map((key, idx) => {
+    const m = metaOf(key);
+    const tr = TREE[key] || [];
+    return {key, idx, m, year: tr[0] || (m.years || [])[0] || 0, short: tr[1] || m.name, abbr: tr[2] || tr[1] || m.name};
   });
-  const fresh = isFresh();
-  $("#picker").innerHTML = groups.map(g => `<div class="pg"><span>${esc(g.name || "まとめて")}</span>` +
-    g.pools.map(p => `<button class="chip${p.key === "all" ? " all" : ""}${isLocked(p.key) ? " locked" : ""}${P && P.key === p.key ? " on" : ""}" data-key="${p.key}"
-      title="${isLocked(p.key) ? "まだ開放していない" : ""}">${fresh.includes(p.key) ? `<i class="new-mark">NEW</i>` : ""}${isLocked(p.key) ? "🔒" : ""}${esc(p.name)}${!isLocked(p.key) ? ""
-        : p.key === "all" ? `<small>${MIX_MIN}機種から</small>` : `<small>図鑑${fmt(needOf(p.key))}枚</small>`}</button>`).join("") + "</div>").join("");
-  $$("#picker .chip").forEach(b => b.onclick = () => { closePicker(); selectPool(b.dataset.key); });
+  const years = [...new Set(nodes.map(n => n.year))].sort((a, b) => a - b);
+  const cols = [...TREE_COLS.filter(g => nodes.some(n => n.m.group === g)), ...new Set(nodes.map(n => n.m.group).filter(g => !TREE_COLS.includes(g)))];
+  const cells = new Map();
+  nodes.forEach(n => {
+    const at = `${years.indexOf(n.year) + 2}/${cols.indexOf(n.m.group) + 2}`;
+    if (!cells.has(at)) cells.set(at, []);
+    cells.get(at).push(n);
+  });
+  const node = n => {
+    const st = n.idx < k ? "open" : n.idx === k ? "next" : "locked";
+    return `<button class="node ${st}${P && P.key === n.key ? " on" : ""}" data-key="${n.key}" data-i="${n.idx}" title="${esc(n.m.name)}">
+      ${fresh.includes(n.key) ? `<i class="new-mark">NEW</i>` : ""}<b>${st === "open" ? "" : "🔒"}<span class="long">${esc(n.short)}</span><span class="abbr">${esc(n.abbr)}</span></b>
+      <small>${st === "open" ? `${fmt(Object.keys(S.own[n.m.src || n.key] || {}).length)}枚` : st === "next" ? `あと${fmt(UNLOCK_AT(n.idx) - t)}枚` : `図鑑${fmt(UNLOCK_AT(n.idx))}枚`}</small></button>`;
+  };
+  $("#picker").innerHTML = `<button class="chip all${P && P.key === "all" ? " on" : ""}" data-key="all">開放した機種ぜんぶ<small>${k}機種まぜて回す</small></button>
+    <div class="tree" style="--cols:${cols.length}"><svg class="tree-lines" aria-hidden="true"></svg>
+      <div class="th"></div>${cols.map(g => `<div class="th"><span class="long">${esc(g)}</span><span class="abbr">${esc({"アーケード": "AC", "パソコン": "PC", "NEC・SNKほか": "NEC他"}[g] || g)}</span></div>`).join("")}
+      ${years.map((y, r) => `<div class="ty" style="grid-row:${r + 2}">${y}</div>`).join("")}
+      ${[...cells].map(([at, ns]) => `<div class="tc" style="grid-area:${at}">${ns.map(node).join("")}</div>`).join("")}
+    </div>`;
+  $$("#picker [data-key]").forEach(b => b.onclick = () => { closePicker(); selectPool(b.dataset.key); });
   const all = M.pools.filter(p => p.key !== "all");
   $("#pool-count").textContent = `開放 ${all.filter(p => !isLocked(p.key)).length}/${all.length}`;
   $("#pool-new").hidden = !fresh.length;
   renderNext();
+  requestAnimationFrame(drawTree);
 }
+// 開放の順番の線（開いたところは実線、まだのところは点線）。ウィンドウが見えているときだけ描ける
+function drawTree() {
+  const tree = $("#picker .tree"), svg = tree && tree.querySelector(".tree-lines");
+  if (!svg || !tree.offsetParent) return;
+  const box = tree.getBoundingClientRect(), k = openCount();
+  const pts = $$("#picker .node").sort((a, b) => a.dataset.i - b.dataset.i).map(el => {
+    const r = el.getBoundingClientRect();
+    return [r.left - box.left + r.width / 2, r.top - box.top + r.height / 2];
+  });
+  svg.setAttribute("width", tree.scrollWidth); svg.setAttribute("height", tree.scrollHeight);
+  svg.innerHTML = pts.slice(1).map(([x2, y2], n) => {
+    const [x1, y1] = pts[n], st = n + 1 < k ? "open" : n + 1 === k ? "next" : "locked";
+    const d = Math.abs(y1 - y2) < 4 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}V${(y1 + y2) / 2}H${x2}V${y2}`;
+    return `<path class="${st}" d="${d}"/>`;
+  }).join("");
+}
+addEventListener("resize", () => requestAnimationFrame(drawTree));
 // 開放したけど、まだ選んでいない機種（NEWの印）
 const isFresh = () => S.seen ? unlockedKeys().filter(k => !S.seen.includes(k)) : [];
 // つぎに開く機種と、あと何枚か（機種えらびのウィンドウと、ガチャ台の下）
@@ -192,7 +236,12 @@ function renderNext() {
     : `<span class="lock-bar"><i style="width:${Math.min(100, Math.max(0, (t - UNLOCK_AT(k - 1)) / (UNLOCK_AT(k) - UNLOCK_AT(k - 1)) * 100))}%"></i></span>`);
 }
 // 機種えらびのウィンドウ
-const openPicker = () => { renderPicker(); $("#pool-modal").classList.add("on"); };
+const openPicker = () => {
+  $("#pool-modal").classList.add("on");
+  renderPicker();
+  const next = $("#picker .node.next") || $("#picker .node.on");      // つぎに開く機種が見えるように
+  if (next) next.scrollIntoView({block: "center"});
+};
 const closePicker = () => $("#pool-modal").classList.remove("on");
 $("#pool-open").onclick = openPicker;
 $("#pool-modal").addEventListener("click", e => {
@@ -261,7 +310,7 @@ function announceUnlock(before) {
 
 async function selectPool(key, {keepHash = false} = {}) {
   setBusy(true);
-  $$("#picker .chip").forEach(b => b.classList.toggle("on", b.dataset.key === key));
+  $$("#picker [data-key]").forEach(b => b.classList.toggle("on", b.dataset.key === key));
   $("#m-name").textContent = $("#pool-now").textContent = (M.pools.find(p => p.key === key) || M.pools[0]).name;
   $("#m-sub").textContent = "読み込み中…";
   try {
