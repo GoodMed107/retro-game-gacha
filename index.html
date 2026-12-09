@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://images.igdb.com">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261209233956">
+<link rel="stylesheet" href="style.css?v=20261209234641">
 </head>
 <body data-build="20261209233319">
 <header>
@@ -26,11 +26,13 @@
   <button data-tab="gacha" class="on">ガチャ</button>
   <button data-tab="dex">図鑑</button>
   <button data-tab="quiz">クイズ</button>
+  <button data-tab="ach">実績</button>
   <button data-tab="rates">排出率</button>
 </nav>
 
 <main>
   <div id="pool-bar">
+    <span id="my-title" class="my-title" hidden></span>
     <span class="pb-label">いまの機種</span><b id="pool-now">…</b>
     <button id="pool-open">機種をえらぶ<small id="pool-count"></small><i id="pool-new" class="new-mark" hidden>NEW</i></button>
   </div>
@@ -81,6 +83,11 @@
     <div id="quiz"></div>
   </section>
 
+  <section id="tab-ach">
+    <h2>実績と称号</h2>
+    <div id="ach"></div>
+  </section>
+
   <section id="tab-rates">
     <h2><span class="d-name"></span>の排出率</h2>
     <p class="note">カードは機種ごとに、日本で出たゲームをIGDBの人気度が高い順に最大3,000本。「開放した機種ぜんぶ」は開放した機種のカードをまぜて、全体の人気順でレア度を決め直す。現役時代より後に出たゲームは入れていない。その中の人気順位でレア度が決まり、どのカードも同じ確率で出る。</p>
@@ -95,6 +102,7 @@
 <div id="flash"></div>
 <div id="banner"></div>
 <div id="toast" role="status"></div>
+<div id="ach-pop" role="status"></div>
 <div id="modal"><div class="big" id="big"></div></div>
 <div id="pool-modal"><div class="pm-box" role="dialog" aria-label="機種をえらぶ">
   <button class="close" aria-label="閉じる">×</button>
@@ -124,6 +132,8 @@
     <dd>出たカードは機種ごとの図鑑に集まる。同じゲームが2回出ても1枚と数える。<br>カードを押すと大きくなって、ゲームの紹介（いつ・どこが作ったか・出た機種・人気の順位）と画面が見られる。</dd>
     <dt>クイズ</dt>
     <dd>自分の図鑑にあるゲームから出題（パッケージ・画面・会社・機種・どっちが先）。正解で +10pt。</dd>
+    <dt>実績と称号</dt>
+    <dd>「図鑑を100枚」「ナムコのゲームを30本」「クイズに10問つづけて正解」などを達成すると、ポイントと称号がもらえる。称号は「実績」タブでえらぶと、名前の横に出る。</dd>
     <dt>開放した機種ぜんぶ</dt>
     <dd>ふだんはこれで回す。開いた機種のカードがまざって出てきて、出たカードはそれぞれの機種の図鑑に入る。「機種をえらぶ」で、ひとつの機種だけにしぼって回すこともできる。</dd>
   </dl>
@@ -136,6 +146,6 @@
   ファンが作った非公式・非営利の遊びです。各ゲームの名称・画像の権利は各社に帰属します。
 </footer>
 
-<script src="app.js?v=20261209233956"></script>
+<script src="app.js?v=20261209234641"></script>
 </body>
 </html>

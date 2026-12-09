@@ -461,3 +461,30 @@ nav button.on { box-shadow: 3px 3px 0 #e0303a; }
   .node small { font-size: 8.5px; }
   .node .new-mark { font-size: 8px; padding: 2px; top: -7px; right: -3px; }
 }
+
+/* ===== 実績と称号 ===== */
+.my-title { font-family: var(--dot); color: #ff8fb1; font-size: 14px; }
+#ach-pop { position: fixed; left: 50%; top: 14px; transform: translate(-50%, -140%); z-index: 47; pointer-events: none;
+  background: #15132a; border: 3px solid #ffe14d; box-shadow: 0 0 0 3px #0b0a14, 0 0 0 6px #e0303a; padding: 8px 18px;
+  display: flex; flex-direction: column; align-items: center; min-width: min(90vw, 320px); text-align: center; }
+#ach-pop b { font-family: var(--dot); font-weight: 400; color: #ffe14d; font-size: 17px; }
+#ach-pop small { color: var(--sub); font-size: 12px; }
+#ach-pop.go { animation: achpop 2.6s ease-out; }
+@keyframes achpop { 0% { transform: translate(-50%, -140%); } 12%, 82% { transform: translate(-50%, 0); } 100% { transform: translate(-50%, -140%); } }
+.ach-head { display: flex; gap: 18px; flex-wrap: wrap; font-family: var(--dot); color: var(--sub); }
+.ach-head b { color: #ffe14d; font-weight: 400; font-size: 18px; }
+.ach-g { font-family: var(--dot); font-weight: 400; color: #ffe14d; font-size: 16px; margin: 18px 0 8px; }
+.ach-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.ach-item { display: grid; grid-template-columns: 30px 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; background: #15132a; border: 2px dashed #3a3550; opacity: .8; }
+.ach-item.done { border: 2px solid #ffe14d; opacity: 1; }
+.ach-icon { font-size: 20px; text-align: center; color: var(--sub); }
+.ach-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ach-body b { font-family: var(--dot); font-weight: 400; font-size: 15px; }
+.ach-item.done .ach-body b { color: #ffe14d; }
+.ach-body small { color: var(--sub); font-size: 12px; }
+.ach-body .lock-bar { display: block; width: 100%; height: 6px; border-width: 1px; }
+.ach-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-family: var(--dot); }
+.ach-side small { font-size: 11px; color: var(--sub); }
+.ach-wear { font-size: 11px; padding: .25em .6em; }
+.ach-wear.on { color: #1a1300; background: #ffe14d; border-color: #ffe14d; }
+@media (max-width: 600px) { .ach-list { grid-template-columns: 1fr; } nav button { padding: .35em .7em; } }

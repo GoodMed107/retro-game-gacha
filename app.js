@@ -358,7 +358,7 @@ async function pull(plan) {
   const own = ownView();
   const isNew = picks.map((i, k) => !own[C.id(P.cards[i])] && picks.indexOf(i) === k);
   picks.forEach(i => { const c = P.cards[i], id = C.id(c); ownTargets(c).forEach(k => { const o = ownOf(k); o[id] = (o[id] || 0) + 1; }); });
-  S.pulls[P.key] = (S.pulls[P.key] || 0) + n; save();
+  S.pulls[P.key] = (S.pulls[P.key] || 0) + n; S.maxRoll = Math.max(S.maxRoll || 0, n); save();
   last = picks;
   const best = picks.map(rarOf).reduce((b, r) => rank(r) < rank(b) ? r : b);
 
@@ -400,6 +400,7 @@ async function pull(plan) {
   if (!plan.cost && FREE_PULL_REWARD) addPoints(FREE_PULL_REWARD, "1回まわした");
   renderStats();
   announceUnlock(opened);
+  setTimeout(() => checkAch(), 1600);   // 実績（新しい機種の知らせのあとに）
 }
 
 function cardHTML(i, {isNew = false, open = false, unknown = false, count = 0} = {}) {
@@ -828,6 +829,7 @@ function answerQuiz(btn) {
   const ok = btn.dataset.v === Q.answer, c = P.cards[Q.i];
   S.quiz = S.quiz || {asked: 0, correct: 0};
   S.quiz.asked++; if (ok) S.quiz.correct++;
+  S.qrun = ok ? (S.qrun || 0) + 1 : 0; S.qbest = Math.max(S.qbest || 0, S.qrun);   // 続けて正解した数
   save();
   $$("#quiz .q-ch").forEach((b, k) => {
     b.disabled = true;
@@ -846,12 +848,178 @@ function answerQuiz(btn) {
   if (ok) { addPoints(QUIZ_REWARD, "クイズ正解"); SE.SSR(); } else beep([330, 220], .14);
   if (Q.im && Q.kind !== "shot") drawArt($("#quiz canvas"), Q.im, false);   // 答えたら絵をはっきり見せる
   renderQuizScore();
+  if (ok) setTimeout(() => checkAch(), 900);
 }
 $("#quiz").addEventListener("click", e => {
   const b = e.target.closest(".q-ch");
   if (b) return answerQuiz(b);
   if (e.target.closest("#q-next")) newQuiz();
 });
+
+// ---------- 実績と称号 ----------
+// 実績を達成すると称号とポイントがもらえる。称号は「実績」タブで1つえらんで、名前の横に出せる
+// v: 達成度をはかる関数（st＝achStats() の結果）。goal に届いたら達成。pct: true なら割合（0〜1）で見せる
+const MAKERS = [   // [id, 会社（IGDBの開発・発売元を日本語にした名前）, 称号, 本数, 2段目の本数]
+  ["namco", ["ナムコ", "バンダイナムコ"], "ナムコ", 30, 300], ["capcom", ["カプコン"], "カプコン", 30, 200], ["konami", ["コナミ"], "コナミ", 30, 500],
+  ["sega", ["セガ"], "セガ", 30, 500], ["nintendo", ["任天堂"], "任天堂", 30, 300], ["hudson", ["ハドソン"], "ハドソン", 20, 200],
+  ["taito", ["タイトー"], "タイトー", 20, 200], ["snk", ["SNK"], "SNK", 20, 120], ["koei", ["コーエー", "コーエーテクモ"], "コーエー", 15, 120],
+  ["square", ["スクウェア", "スクウェア・エニックス"], "スクウェア", 15, 100], ["enix", ["エニックス", "スクウェア・エニックス"], "エニックス", 15, 100],
+];
+const GENRES = [   // [id, ジャンル名（manifest の genres）, 称号, 本数, 2段目の本数]
+  ["shoot", "シューティング", "シューター", 30, 500], ["fight", "格闘", "格闘家", 30, 300], ["rpg", "RPG", "勇者", 30, 500],
+  ["puzzle", "パズル", "パズル名人", 30, 400], ["sports", "スポーツ", "アスリート", 30, 500], ["adv", "アドベンチャー", "名探偵", 20, 500],
+  ["race", "レーシング", "走り屋", 20, 250], ["music", "音楽・リズム", "リズム職人", 15, 100], ["strat", "ストラテジー", "軍師", 20, 300],
+];
+// goal: 0 は「ぜんぶの機種」の数（開放なら32、図鑑なら28）
+const ACH = [
+  {g: "図鑑", id: "c10", t: "はじめの一歩", d: "図鑑のカードを10枚", goal: 10, v: st => st.total, pt: 20},
+  {g: "図鑑", id: "c100", t: "コレクター", d: "図鑑のカードを100枚", goal: 100, v: st => st.total, pt: 50},
+  {g: "図鑑", id: "c500", t: "目利き", d: "図鑑のカードを500枚", goal: 500, v: st => st.total, pt: 100},
+  {g: "図鑑", id: "c1000", t: "レトロマニア", d: "図鑑のカードを1,000枚", goal: 1000, v: st => st.total, pt: 200},
+  {g: "図鑑", id: "c3000", t: "生き字引", d: "図鑑のカードを3,000枚", goal: 3000, v: st => st.total, pt: 500},
+  {g: "図鑑", id: "c5000", t: "歩く図鑑", d: "図鑑のカードを5,000枚", goal: 5000, v: st => st.total, pt: 800},
+  {g: "図鑑", id: "c10000", t: "レトロの賢者", d: "図鑑のカードを10,000枚", goal: 10000, v: st => st.total, pt: 2000},
+  {g: "図鑑", id: "dexc", t: "図鑑マスター", d: "どれか1つの機種の図鑑をぜんぶうめる", goal: 1, pct: true, v: st => st.dexBest, pt: 300},
+  {g: "図鑑", id: "dex5", t: "図鑑の達人", d: "5つの機種の図鑑をぜんぶうめる", goal: 5, v: st => st.dexN, pt: 1000},
+  {g: "図鑑", id: "dexall", t: "レトロの神", d: "ぜんぶの機種の図鑑をうめる", goal: 0, all: "plats", v: st => st.dexN, pt: 5000},
+  {g: "開放", id: "u5", t: "旅人", d: "機種を5つ開放", goal: 5, v: st => st.open, pt: 50},
+  {g: "開放", id: "u15", t: "時代の渡り鳥", d: "機種を15開放", goal: 15, v: st => st.open, pt: 100},
+  {g: "開放", id: "uall", t: "レトロ全制覇", d: "ぜんぶの機種を開放", goal: 0, v: st => st.open, pt: 300},
+  {g: "レア", id: "lr1", t: "神引き", d: "LRのカードを1枚", goal: 1, v: st => st.lr, pt: 50},
+  {g: "レア", id: "lr10", t: "伝説の手", d: "LRのカードを10枚", goal: 10, v: st => st.lr, pt: 200},
+  {g: "レア", id: "lr50", t: "LRの申し子", d: "LRのカードを50枚", goal: 50, v: st => st.lr, pt: 800},
+  {g: "レア", id: "ur30", t: "目が高い", d: "UR以上のカードを30枚", goal: 30, v: st => st.ur, pt: 100},
+  {g: "レア", id: "ur300", t: "鑑定士", d: "UR以上のカードを300枚", goal: 300, v: st => st.ur, pt: 800},
+  {g: "レア", id: "lrc", t: "LRコンプ", d: "どれか1つの機種のLRをぜんぶ", goal: 1, pct: true, v: st => st.lrBest, pt: 200},
+  {g: "レア", id: "lrall", t: "伝説の収集家", d: "ぜんぶの機種のLRをぜんぶ", goal: 0, all: "plats", v: st => st.lrN, pt: 3000},
+  ...MAKERS.flatMap(([id, , t, n, n2]) => [
+    {g: "メーカー", id: "m_" + id, t: t + "通", d: `${t}のゲームを${n}本`, goal: n, v: st => st.maker[id] || 0, pt: 50},
+    {g: "メーカー", id: "m2_" + id, t: t + "マスター", d: `${t}のゲームを${fmt(n2)}本`, goal: n2, v: st => st.maker[id] || 0, pt: 500}]),
+  {g: "年代", id: "y70", t: "インベーダー世代", d: "1970年代のゲームを10本", goal: 10, v: st => st.decade[1970] || 0, pt: 50},
+  {g: "年代", id: "y83", t: "1983年組", d: "1983年のゲームを20本（ファミコンが出た年）", goal: 20, v: st => st.year[1983] || 0, pt: 50},
+  {g: "年代", id: "y80", t: "80年代マスター", d: "1980年代のゲームを100本", goal: 100, v: st => st.decade[1980] || 0, pt: 100},
+  {g: "年代", id: "y90", t: "90年代マスター", d: "1990年代のゲームを100本", goal: 100, v: st => st.decade[1990] || 0, pt: 100},
+  {g: "年代", id: "y00", t: "ゼロ年代の住人", d: "2000年代のゲームを50本", goal: 50, v: st => st.decade[2000] || 0, pt: 100},
+  {g: "年代", id: "y70b", t: "ゲームセンターの起源", d: "1970年代のゲームを100本", goal: 100, v: st => st.decade[1970] || 0, pt: 800},
+  {g: "年代", id: "y80b", t: "80年代の生き証人", d: "1980年代のゲームを1,500本", goal: 1500, v: st => st.decade[1980] || 0, pt: 800},
+  {g: "年代", id: "y90b", t: "90年代の生き証人", d: "1990年代のゲームを4,000本", goal: 4000, v: st => st.decade[1990] || 0, pt: 1000},
+  {g: "年代", id: "y00b", t: "ゼロ年代の生き証人", d: "2000年代のゲームを2,500本", goal: 2500, v: st => st.decade[2000] || 0, pt: 800},
+  ...GENRES.flatMap(([id, name, t, n, n2]) => [
+    {g: "ジャンル", id: "g_" + id, t, d: `${name}のゲームを${n}本`, goal: n, v: st => st.genre[name] || 0, pt: 50},
+    {g: "ジャンル", id: "g2_" + id, t: "伝説の" + t, d: `${name}のゲームを${fmt(n2)}本`, goal: n2, v: st => st.genre[name] || 0, pt: 500}]),
+  {g: "クイズ", id: "q10", t: "物知り", d: "クイズに10問正解", goal: 10, v: st => st.quiz, pt: 30},
+  {g: "クイズ", id: "q100", t: "ゲーム博士", d: "クイズに100問正解", goal: 100, v: st => st.quiz, pt: 150},
+  {g: "クイズ", id: "q500", t: "クイズの神", d: "クイズに500問正解", goal: 500, v: st => st.quiz, pt: 500},
+  {g: "クイズ", id: "qs10", t: "クイズ王", d: "クイズに10問つづけて正解", goal: 10, v: st => st.qbest, pt: 100},
+  {g: "クイズ", id: "qs30", t: "無敵の回答者", d: "クイズに30問つづけて正解", goal: 30, v: st => st.qbest, pt: 500},
+  {g: "まわす", id: "p100", t: "ガチャ好き", d: "ガチャを100回まわす（10連は10回）", goal: 100, v: st => st.pulls, pt: 30},
+  {g: "まわす", id: "p1000", t: "ガチャの鬼", d: "ガチャを1,000回まわす", goal: 1000, v: st => st.pulls, pt: 150},
+  {g: "まわす", id: "p10000", t: "ガチャ仙人", d: "ガチャを10,000回まわす", goal: 10000, v: st => st.pulls, pt: 800},
+  {g: "まわす", id: "big", t: "大人買い", d: "100連を回す", goal: 100, v: st => st.maxRoll, pt: 50},
+];
+if (!S.ach || typeof S.ach !== "object") S.ach = {};   // 達成した実績 {id: 達成した日時}
+// 実績を調べるための数字。図鑑にあるカードの中身は、機種ごとのファイルから読む（読んだものはとっておく）
+async function achStats() {
+  const plats = M.plats || [];
+  const base = new Set([...Object.keys(S.own).filter(k => Object.keys(S.own[k]).length),
+    ...unlockedKeys().map(k => metaOf(k).src || k)].filter(k => plats.some(p => p.key === k)));
+  const owned = new Set(Object.values(S.own).flatMap(o => Object.keys(o)).map(Number));
+  const info = new Map(), per = [];
+  for (const key of base) {
+    const meta = plats.find(p => p.key === key);
+    let rows; try { rows = await cached(key); } catch { continue; }
+    let have = 0, lrHave = 0;
+    rows.forEach((c, i) => {
+      const id = C.id(c);
+      if (!owned.has(id)) return;
+      have++;
+      const r = i < meta.cut[0] ? 0 : i < meta.cut[1] ? 1 : 2;      // 0＝LR、1＝UR（その機種の中で）
+      if (r === 0) lrHave++;
+      const cur = info.get(id);
+      if (!cur) info.set(id, {c, r}); else cur.r = Math.min(cur.r, r);
+    });
+    per.push({have, n: rows.length, lrHave, lrN: Math.min(meta.cut[0], rows.length)});
+  }
+  const st = {total: dexTotal(), open: openCount(), lr: 0, ur: 0, maker: {}, decade: {}, year: {}, genre: {},
+    dexBest: per.length ? Math.max(...per.map(p => p.have / p.n)) : 0,
+    lrBest: per.length ? Math.max(...per.map(p => p.lrN ? p.lrHave / p.lrN : 0)) : 0,
+    dexN: per.filter(p => p.have >= p.n).length, lrN: per.filter(p => p.lrHave >= p.lrN).length,
+    quiz: (S.quiz || {}).correct || 0, qbest: S.qbest || 0, maxRoll: S.maxRoll || 0,
+    pulls: Object.values(S.pulls || {}).reduce((a, b) => a + b, 0)};
+  info.forEach(({c, r}) => {
+    if (r === 0) st.lr++;
+    if (r <= 1) st.ur++;
+    const y = C.year(c);
+    if (y) { const d = Math.floor(y / 10) * 10; st.decade[d] = (st.decade[d] || 0) + 1; st.year[y] = (st.year[y] || 0) + 1; }
+    const co = new Set([...C.devs(c), ...C.pubs(c)]);
+    MAKERS.forEach(([id, names]) => { if (names.some(x => co.has(x))) st.maker[id] = (st.maker[id] || 0) + 1; });
+    C.genres(c).forEach(g => { st.genre[g] = (st.genre[g] || 0) + 1; });
+  });
+  return st;
+}
+const goalOf = a => a.goal || (a.all === "plats" ? (M.plats || []).length : order().length);
+// 新しく達成した実績をさがして、ポイントをわたし、知らせる。first: ページを開いたとき（たくさんあれば1つにまとめて知らせる）
+let achBusy = false;
+async function checkAch({first = false} = {}) {
+  if (achBusy || !M) return;
+  achBusy = true;
+  try {
+    const st = await achStats();
+    const got = ACH.filter(a => !S.ach[a.id] && a.v(st) >= goalOf(a));
+    if (!got.length) return;
+    got.forEach(a => { S.ach[a.id] = Date.now(); });
+    if (!S.title) S.title = got.reduce((x, y) => y.pt >= x.pt ? y : x).id;   // 称号がまだなら、いちばんすごいのをつける
+    save();
+    const pt = got.reduce((n, a) => n + a.pt, 0);
+    addPoints(pt, "実績");
+    renderTitle();
+    if (first && got.length > 2) achPop(`🏆 これまでの記録で実績を${got.length}こ達成！`, `称号が${got.length}こふえた · +${fmt(pt)}pt`);
+    else got.forEach(a => achPop(`🏆 実績「${a.t}」を達成！`, `${a.d} · +${fmt(a.pt)}pt`));
+    if ($("nav button.on").dataset.tab === "ach") renderAch();
+  } finally { achBusy = false; }
+}
+// 実績の知らせ（上から出る。いくつか続くときは順番に）
+const achQueue = [];
+function achPop(title, sub) {
+  achQueue.push([title, sub]);
+  if (achQueue.length === 1) nextPop();
+}
+function nextPop() {
+  if (!achQueue.length) return;
+  const [title, sub] = achQueue[0], el = $("#ach-pop");
+  el.innerHTML = `<b>${esc(title)}</b><small>${esc(sub)}</small>`;
+  el.classList.remove("go"); void el.offsetWidth; el.classList.add("go");
+  SE.SSR();
+  setTimeout(() => { achQueue.shift(); nextPop(); }, 2600);
+}
+// 名前の横の称号
+function renderTitle() {
+  const a = ACH.find(x => x.id === S.title && S.ach[x.id]);
+  $("#my-title").hidden = !a;
+  if (a) $("#my-title").textContent = `【${a.t}】`;
+}
+// 実績タブ
+async function renderAch() {
+  const st = await achStats();
+  const done = ACH.filter(a => S.ach[a.id]).length;
+  const groups = [...new Set(ACH.map(a => a.g))];
+  const cur = ACH.find(a => a.id === S.title && S.ach[a.id]);
+  $("#ach").innerHTML = `<div class="ach-head"><span>達成 <b>${done}</b> / ${ACH.length}</span>
+      <span>いまの称号 <b>${cur ? `【${esc(cur.t)}】` : "なし"}</b></span></div>
+    <p class="note">達成した実績の「称号にする」を押すと、その称号が名前の横に出る。</p>` +
+    groups.map(g => `<h3 class="ach-g">${esc(g)}</h3><div class="ach-list">` + ACH.filter(a => a.g === g).map(a => {
+      const goal = goalOf(a), v = Math.min(a.v(st), goal), ok = !!S.ach[a.id];
+      const prog = a.pct ? `${Math.floor(v / goal * 100)}%` : `${fmt(Math.floor(v))} / ${fmt(goal)}`;
+      return `<div class="ach-item${ok ? " done" : ""}">
+        <div class="ach-icon">${ok ? "🏆" : "・"}</div>
+        <div class="ach-body"><b>${esc(a.t)}</b><small>${esc(a.d)}${a.goal ? "" : `（${goal}機種）`}</small>
+          <span class="lock-bar"><i style="width:${v / goal * 100}%"></i></span></div>
+        <div class="ach-side"><small>${ok ? "達成" : prog}</small><small>+${a.pt}pt</small>
+          ${ok ? `<button class="ghost ach-wear${S.title === a.id ? " on" : ""}" data-id="${a.id}">${S.title === a.id ? "つけている" : "称号にする"}</button>` : ""}</div>
+      </div>`;
+    }).join("") + `</div>`).join("");
+  $$("#ach .ach-wear").forEach(b => b.onclick = () => { S.title = b.dataset.id; save(); renderTitle(); renderAch(); });
+}
 
 // ---------- タブ ----------
 $$("nav button").forEach(b => b.onclick = () => {
@@ -860,6 +1028,7 @@ $$("nav button").forEach(b => b.onclick = () => {
   if (!P) return;
   if (b.dataset.tab === "dex") renderDex();
   if (b.dataset.tab === "rates") renderRates();
+  if (b.dataset.tab === "ach") renderAch();
   if (b.dataset.tab === "quiz" && (!Q || Q.pool !== P.key || Q.done)) newQuiz();
 });
 
@@ -886,4 +1055,6 @@ window.addEventListener("hashchange", () => { const k = hashPool(); if (k && (!P
   const ok = x => x && M.pools.some(p => p.key === x);
   const start = ok(k) ? k : "all";   // ふだんは「開放した機種ぜんぶ」から（URLに機種があればその機種）
   selectPool(start, {keepHash: !k});
+  renderTitle();
+  setTimeout(() => checkAch({first: true}), 1500);   // これまでの記録で達成している実績
 })();
