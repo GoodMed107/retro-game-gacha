@@ -39,10 +39,14 @@ const PLANS = [                 // まわし方：回数・使うポイント・
 ];
 if (typeof S.points !== "number") { S.points = POINTS_START; save(); }
 // ---------- 機種の開放（はじめはアーケードだけ。図鑑の合計枚数がふえると、発売順に自動で開放） ----------
-const UNLOCK_ORDER = ["arcade", "pc88", "pc98", "fc", "sg", "msx", "x68k", "pce", "md", "towns", "gb", "neogeo",   // 日本の発売順
-  "gg", "sfc", "mcd", "3do", "ss", "ps", "pcfx", "n64", "gbc", "ngp", "dc", "ws", "ps2", "gba", "gc", "xbox"];
+// アーケードは時代ごとに分ける（データは arcade.json ひとつ。発売年でしぼる）
+const ARCADE_ERAS = [["ac1", 0, 1984, "〜84年"], ["ac2", 1985, 1989, "85〜89年"], ["ac3", 1990, 1994, "90〜94年"],
+  ["ac4", 1995, 1999, "95〜99年"], ["ac5", 2000, 9999, "2000年〜"]];
+const UNLOCK_ORDER = ["ac1", "pc88", "pc98", "fc", "sg", "msx", "ac2", "x68k", "pce", "md", "towns", "gb",   // 日本の発売順
+  "ac3", "neogeo", "gg", "sfc", "mcd", "3do", "ss", "ps", "pcfx", "ac4", "n64", "gbc", "ngp", "dc", "ws",
+  "ac5", "ps2", "gba", "gc", "xbox"];
 const UNLOCK_AT = k => 5 * k * (k + 3) / 2;   // k番目（アーケードの次が1）の機種を開くのに要る図鑑の枚数：10, 25, 45, 70…
-const MIX_MIN = 2;                            // 「開放した機種ぜんぶ」は何機種開放したら回せるか
+const MIX_MIN = 1;                            // 「開放した機種ぜんぶ」は何機種開放したら回せるか（ふだんはこれで回す）
 delete S.unlocked;                            // 前の版（ポイントで開放）の名残
 const order = () => [...UNLOCK_ORDER.filter(k => M.pools.some(p => p.key === k)),
   ...M.pools.map(p => p.key).filter(k => k !== "all" && !UNLOCK_ORDER.includes(k))];
@@ -55,6 +59,30 @@ function openCount(total = dexTotal()) {
 const unlockedKeys = () => order().slice(0, openCount());
 const needOf = key => UNLOCK_AT(order().indexOf(key));   // その機種を開くのに要る図鑑の枚数
 const isLocked = key => key === "all" ? openCount() < MIX_MIN : order().indexOf(key) >= openCount();
+const ownKey = () => P.src || P.key;          // 図鑑の保存先（アーケードの時代はまとめて "arcade"）
+// 図鑑を見るとき：「開放した機種ぜんぶ」なら全機種の図鑑を重ねたもの、ほかはその機種の図鑑
+function ownView() {
+  if (P.key !== "all") return ownOf(P.src || P.key);
+  const v = {};
+  Object.values(S.own).forEach(o => Object.entries(o).forEach(([id, n]) => { v[id] = Math.max(v[id] || 0, n); }));
+  return v;
+}
+// まわして出たカードを入れる図鑑：「開放した機種ぜんぶ」なら、そのゲームが出た機種それぞれの図鑑へ
+const ownTargets = c => P.key !== "all" ? [ownKey()] : C.plats(c).length ? C.plats(c) : ["all"];
+const metaOf = key => M.pools.find(p => p.key === key);
+// manifest のアーケードを時代ごとの機種に置きかえる（M.plats は本当の機種の一覧。クイズで使う）
+function splitArcade() {
+  M.plats = M.pools.filter(p => p.key !== "all");
+  const i = M.pools.findIndex(p => p.key === "arcade");
+  if (i < 0) return;
+  const a = M.pools[i], ys = a.years || [1970, 2005];
+  M.pools.forEach(p => { if (p.key !== "arcade" && p.group === a.group) p.group = "パソコン"; });   // アーケードは自分の段に
+  M.pools.splice(i, 1);
+  // はじまりの機種なので、いちばん上の段に
+  M.pools.splice(M.pools[0].key === "all" ? 1 : 0, 0, ...ARCADE_ERAS.map(([key, from, to, label]) => ({...a, key, name: `アーケード ${label}`, src: "arcade",
+    group: "アーケード", plat: a.name, from, to, years: [Math.max(from, ys[0]), Math.min(to, ys[1])]})));
+}
+if (!Array.isArray(S.seen)) S.seen = null;    // 選んだことのある機種（NEWの印を消す）。はじめて読みこんだときに作る
 // ポイントを増やす（ためる方法はここを呼ぶ：例 addPoints(50, "ログインボーナス")）
 function addPoints(n, why = "") {
   S.points = Math.max(0, S.points + n); save();
@@ -107,11 +135,16 @@ function cutsOf(n) {
   M.rates.slice(0, -1).forEach(r => { acc += r; out.push(Math.min(n, Math.max(Math.round(n * acc / 100), out.length ? out[out.length - 1] + 1 : 1))); });
   return out;
 }
+// その機種のカード（アーケードの時代は arcade.json を発売年でしぼる。人気順はそのまま）
+async function cardsOf(meta) {
+  if (!meta.src) return cached(meta.key);
+  return (await cached(meta.src)).filter(c => (C.year(c) || 0) >= meta.from && (C.year(c) || 0) <= meta.to);
+}
 // 開放した機種ぜんぶ：開放した機種のカードをまぜて、全体の人気順（all.json）に並べ、レア度を決め直す
 async function loadMix(meta) {
   const open = unlockedKeys();
-  const keys = M.pools.filter(p => p.key !== "all" && open.includes(p.key)).map(p => p.key);
-  const [order, ...lists] = await Promise.all(["all", ...keys].map(cached));
+  const metas = M.pools.filter(p => p.key !== "all" && open.includes(p.key)), keys = metas.map(p => p.key);
+  const [order, ...lists] = await Promise.all([cached("all"), ...metas.map(cardsOf)]);
   const row = new Map();
   lists.forEach(l => l.forEach(c => { if (!row.has(C.id(c))) row.set(C.id(c), c); }));
   const cards = order.map(id => row.get(id)).filter(Boolean);
@@ -120,6 +153,7 @@ async function loadMix(meta) {
 async function loadPool(key) {
   const meta = M.pools.find(p => p.key === key) || M.pools[0];
   if (meta.key === "all") return loadMix(meta);
+  if (meta.src) { const cards = await cardsOf(meta); return {...meta, n: cards.length, cut: cutsOf(cards.length), cards}; }
   const cards = await cached(meta.key);
   if (cards.length === meta.n) return {...meta, cards};
   // ページを開いたままデータが更新されると、目次と中身の枚数がずれる。中身に合わせて区切りを直す
@@ -135,16 +169,27 @@ function renderPicker() {
     if (!g) groups.push(g = {name: p.group, pools: []});
     g.pools.push(p);
   });
+  const fresh = isFresh();
   $("#picker").innerHTML = groups.map(g => `<div class="pg"><span>${esc(g.name || "まとめて")}</span>` +
     g.pools.map(p => `<button class="chip${p.key === "all" ? " all" : ""}${isLocked(p.key) ? " locked" : ""}${P && P.key === p.key ? " on" : ""}" data-key="${p.key}"
-      title="${isLocked(p.key) ? "まだ開放していない" : ""}">${isLocked(p.key) ? "🔒" : ""}${esc(p.name)}${!isLocked(p.key) ? ""
+      title="${isLocked(p.key) ? "まだ開放していない" : ""}">${fresh.includes(p.key) ? `<i class="new-mark">NEW</i>` : ""}${isLocked(p.key) ? "🔒" : ""}${esc(p.name)}${!isLocked(p.key) ? ""
         : p.key === "all" ? `<small>${MIX_MIN}機種から</small>` : `<small>図鑑${fmt(needOf(p.key))}枚</small>`}</button>`).join("") + "</div>").join("");
   $$("#picker .chip").forEach(b => b.onclick = () => { closePicker(); selectPool(b.dataset.key); });
   const all = M.pools.filter(p => p.key !== "all");
   $("#pool-count").textContent = `開放 ${all.filter(p => !isLocked(p.key)).length}/${all.length}`;
+  $("#pool-new").hidden = !fresh.length;
+  renderNext();
+}
+// 開放したけど、まだ選んでいない機種（NEWの印）
+const isFresh = () => S.seen ? unlockedKeys().filter(k => !S.seen.includes(k)) : [];
+// つぎに開く機種と、あと何枚か（機種えらびのウィンドウと、ガチャ台の下）
+function renderNext() {
   const o = order(), k = openCount(), t = dexTotal();
-  $("#pm-next").innerHTML = k >= o.length ? "ぜんぶの機種を開放した！"
-    : `つぎは <b>${esc(M.pools.find(p => p.key === o[k]).name)}</b>（図鑑あと${fmt(UNLOCK_AT(k) - t)}枚）`;
+  const text = k >= o.length ? "ぜんぶの機種を開放した！"
+    : `つぎの開放は <b>${esc(metaOf(o[k]).name)}</b>　図鑑あと<b>${fmt(UNLOCK_AT(k) - t)}</b>枚`;
+  $("#pm-next").innerHTML = text;
+  $("#m-next").innerHTML = `<span>${text}</span>` + (k >= o.length ? ""
+    : `<span class="lock-bar"><i style="width:${Math.min(100, Math.max(0, (t - UNLOCK_AT(k - 1)) / (UNLOCK_AT(k) - UNLOCK_AT(k - 1)) * 100))}%"></i></span>`);
 }
 // 機種えらびのウィンドウ
 const openPicker = () => { renderPicker(); $("#pool-modal").classList.add("on"); };
@@ -153,7 +198,28 @@ $("#pool-open").onclick = openPicker;
 $("#pool-modal").addEventListener("click", e => {
   if (e.target.id === "pool-modal" || e.target.classList.contains("close")) closePicker();
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closePicker(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closePicker(); closeNew(); closeHelp(); } });
+// 新しい機種が開いたときのウィンドウ
+let newKey = null;
+function openNew(keys) {
+  const metas = keys.map(metaOf);
+  newKey = metas[metas.length - 1].key;
+  $("#nm-list").innerHTML = metas.map(p => `<div class="nm-item"><b>${esc(p.name)}</b>
+    <small>${esc(p.group || "")}${p.years ? ` · ${p.years[0]}年〜` : ""}</small></div>`).join("");
+  $("#nm-go").textContent = `${metaOf(newKey).name}で回してみる`;
+  const o = order(), k = openCount();
+  $("#nm-next").innerHTML = k >= o.length ? "これでぜんぶの機種を開放した！"
+    : `つぎは <b>${esc(metaOf(o[k]).name)}</b>（図鑑あと${fmt(UNLOCK_AT(k) - dexTotal())}枚）`;
+  $("#new-modal").classList.add("on");
+}
+const closeNew = () => $("#new-modal").classList.remove("on");
+$("#nm-go").onclick = () => { closeNew(); $("nav button[data-tab=gacha]").click(); selectPool(newKey); scrollTo({top: 0, behavior: "smooth"}); };
+$("#new-modal").addEventListener("click", e => { if (e.target.id === "new-modal" || e.target.closest(".close, #nm-close")) closeNew(); });
+// あそびかた
+const openHelp = () => { $("#help-modal").classList.add("on"); if (!S.helped) { S.helped = true; save(); } };
+const closeHelp = () => $("#help-modal").classList.remove("on");
+$("#help-open").onclick = openHelp;
+$("#help-modal").addEventListener("click", e => { if (e.target.id === "help-modal" || e.target.closest(".close, #help-close")) closeHelp(); });
 // ---------- まわすボタン ----------
 let busy = true;               // 読み込み中・演出中はまわせない
 function renderPlans() {
@@ -187,11 +253,8 @@ function renderLock() {
 function announceUnlock(before) {
   const now = openCount();
   if (now <= before) return;
-  const names = order().slice(before, now).map(k => M.pools.find(p => p.key === k).name);
-  setTimeout(() => {
-    toast(`🔓 ${names.join("・")}が開放された！`);
-    SE.UR();
-  }, 1300);
+  const keys = order().slice(before, now);
+  setTimeout(() => { openNew(keys); SE.UR(); }, 1300);
   renderPicker();
   if (P.key === "all") $("#m-sub").textContent = `開放した機種がふえた！つぎに回すと${now}機種がまざる`;
 }
@@ -207,7 +270,9 @@ async function selectPool(key, {keepHash = false} = {}) {
     $("#m-sub").textContent = "データを読み込めませんでした。通信を確認して、もう一度選んでください。";
     console.warn(err); return;
   }
-  S.pool = P.key; save();
+  S.pool = P.key;
+  if (S.seen && !isLocked(P.key) && !S.seen.includes(P.key)) { S.seen.push(P.key); renderPicker(); }
+  save();
   if (!keepHash) history.replaceState(null, "", P.key === "all" ? location.pathname + location.search : `#p=${P.key}`);
   $("#m-name").textContent = P.name;
   $("#m-sub").textContent = P.key === "all" ? `開放した${P.mix.length}機種の ${fmt(P.n)}本から出る`
@@ -241,9 +306,9 @@ async function pull(plan) {
   if (plan.cost) toast(`-${fmt(plan.cost)}pt`);
   const n = plan.n, sure = plan.sure ? P.cut[rank(plan.sure)] : 0;   // 確定枠：人気順位がこの数より上のカードから
   const picks = Array.from({length: n}, (_, k) => sure && k === n - 1 ? randInt(sure) : randInt(P.n));
-  const own = ownOf(P.key);
+  const own = ownView();
   const isNew = picks.map((i, k) => !own[C.id(P.cards[i])] && picks.indexOf(i) === k);
-  picks.forEach(i => { const id = C.id(P.cards[i]); own[id] = (own[id] || 0) + 1; });
+  picks.forEach(i => { const c = P.cards[i], id = C.id(c); ownTargets(c).forEach(k => { const o = ownOf(k); o[id] = (o[id] || 0) + 1; }); });
   S.pulls[P.key] = (S.pulls[P.key] || 0) + n; save();
   last = picks;
   const best = picks.map(rarOf).reduce((b, r) => rank(r) < rank(b) ? r : b);
@@ -355,20 +420,55 @@ $("#open-all").onclick = () => {
 };
 
 // ---------- 大きく見る ----------
+// ゲームの紹介文（IGDBのデータから日本語で組み立てる）
+function describe(c, i) {
+  const y = C.year(c), g = C.genres(c).slice(0, 2).join("・"), devs = C.devs(c), pubs = C.pubs(c);
+  const dev = devs.slice(0, 2).join("・");
+  const pj = (pubs.filter(jaCo).length ? pubs.filter(jaCo) : pubs).filter(x => !devs.includes(x)).slice(0, 2).join("・");
+  const plats = C.plat(c).replace(/\//g, "・"), many = /・|ほか/.test(plats);
+  const pct = Math.max(1, Math.ceil((i + 1) / P.n * 100));
+  return [
+    y || dev ? `${y ? `${y}年に` : ""}${dev ? `${dev}が作った` : "出た"}${g || "ゲーム"}。` : g ? `ジャンルは${g}。` : "",
+    pj ? `日本では${pj}が発売した。` : "",
+    plats ? (many ? `${plats}で出ている。` : `${plats}で出た。`) : "",
+    `IGDBの人気では、${P.name}の${fmt(P.n)}本のうち${fmt(i + 1)}位（上位${pct}%）。`,
+  ].filter(Boolean).join("");
+}
+// ゲームの概要（日本語版ウィキペディアの最初の段落。カードを開いたときに、そのカードの分のファイルだけ読む）
+const wikiFiles = new Map();
+async function wikiOf(id) {
+  if (!M.wiki) return null;
+  const k = id % M.wiki;
+  if (!wikiFiles.has(k)) wikiFiles.set(k, getJSON(`data/wiki/${k}.json`).catch(() => ({})));
+  return (await wikiFiles.get(k))[id] || null;
+}
 function showBig(i) {
-  const c = P.cards[i], r = rarOf(i), have = ownOf(P.key)[C.id(c)] || 0;
-  const q = encodeURIComponent(`${C.title(c)} ${P.key === "all" ? "ゲーム" : P.name}`);
+  const c = P.cards[i], r = rarOf(i), have = ownView()[C.id(c)] || 0;
+  const q = encodeURIComponent(`${C.title(c)} ${P.key === "all" ? "ゲーム" : P.plat || P.name}`);
   $("#big").innerHTML = `<button class="close" aria-label="閉じる">×</button>
     ${cardHTML(i, {open: true})}
     <div><span class="tag r-${r}">${r}</span>
       <h3>${esc(C.title(c))}</h3>${C.en(c) ? `<p class="en">${esc(C.en(c))}</p>` : ""}
+      <p class="desc">${esc(describe(c, i))}</p>
+      <div class="wiki" data-id="${C.id(c)}" hidden></div>
       <dl><dt>発売</dt><dd>${C.year(c) || "不明"}年</dd>
+        ${C.devs(c).length ? `<dt>開発</dt><dd>${esc(C.devs(c).join("・"))}</dd>` : ""}
+        ${C.pubs(c).length ? `<dt>発売元</dt><dd>${esc(C.pubs(c).join("・"))}</dd>` : ""}
         ${C.genres(c).length ? `<dt>ジャンル</dt><dd>${esc(C.genres(c).join("・"))}</dd>` : ""}
         ${C.plat(c) ? `<dt>機種</dt><dd>${esc(C.plat(c))}</dd>` : ""}
         <dt>人気順位</dt><dd>${esc(P.name)}で ${fmt(i + 1)}位 / ${fmt(P.n)}本</dd>
         <dt>持っている数</dt><dd>${have}枚</dd></dl>
-      <a href="https://www.google.com/search?q=${q}" target="_blank" rel="noopener">このゲームを調べる →</a></div>`;
+      <a href="https://www.google.com/search?q=${q}" target="_blank" rel="noopener">このゲームを調べる →</a></div>
+    ${C.shots(c).length ? `<div class="shots"><p>ゲームの画面</p>${C.shots(c).map(id => `<a href="${IMG(id, "screenshot_big")}" target="_blank" rel="noopener">
+      <img src="${IMG(id, "screenshot_med")}" alt="${esc(C.title(c))}の画面" loading="lazy"></a>`).join("")}</div>` : ""}`;
   $("#modal").classList.add("on");
+  wikiOf(C.id(c)).then(w => {
+    const el = $("#big .wiki");
+    if (!w || !el || +el.dataset.id !== C.id(c)) return;      // もう別のカードを開いている
+    el.innerHTML = `<b>ゲームの概要</b><p>${esc(w[1])}</p>
+      <small>出典：<a href="https://ja.wikipedia.org/wiki/${encodeURIComponent(w[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">ウィキペディア「${esc(w[0])}」</a>（CC BY-SA 4.0）</small>`;
+    el.hidden = false;
+  });
 }
 $("#modal").addEventListener("click", e => {
   if (e.target.id === "modal" || e.target.classList.contains("close")) $("#modal").classList.remove("on");
@@ -501,16 +601,17 @@ $("#share-image").onclick = async () => {
 
 // ---------- 数字・図鑑・排出率 ----------
 function renderStats() {
-  const own = ownOf(P.key), ids = new Set(P.cards.map(C.id));
+  const own = ownView(), ids = new Set(P.cards.map(C.id));
   const have = Object.keys(own).filter(id => ids.has(+id));
   $("#st-pulls").textContent = fmt(S.pulls[P.key] || 0);
   $("#st-own").textContent = fmt(have.length);
   $("#st-total").textContent = fmt(P.n);
   $("#st-lr").textContent = P.cards.slice(0, P.cut[0]).filter(c => own[C.id(c)]).length;
   $("#st-lrall").textContent = P.cut[0];
+  renderNext();
 }
 function renderDex() {
-  const own = ownOf(P.key);
+  const own = ownView();
   $("#dex-progress").innerHTML = RARS.map((r, k) => {
     const from = k ? P.cut[k - 1] : 0, to = k < P.cut.length ? P.cut[k] : P.n;
     const have = P.cards.slice(from, to).filter(c => own[C.id(c)]).length, all = to - from;
@@ -558,8 +659,8 @@ function renderRates() {
 // 種類：パッケージ（モザイク）→タイトル／画面写真→タイトル／作った会社／出た機種／先に出たのはどっち。正解で QUIZ_REWARD ポイント
 let Q = null;                  // いまの問題 {pool, i, kind, q, answer, choices:[{v,label,img}], art, mosaic, info, done, im}
 const shuffle = a => { for (let k = a.length - 1; k > 0; k--) { const j = randInt(k + 1); [a[k], a[j]] = [a[j], a[k]]; } return a; };
-const ownedIdx = () => { const own = ownOf(P.key); return P.cards.flatMap((c, i) => own[C.id(c)] ? [i] : []); };
-const poolName = key => (M.pools.find(p => p.key === key) || {}).name || key;
+const ownedIdx = () => { const own = ownView(); return P.cards.flatMap((c, i) => own[C.id(c)] ? [i] : []); };
+const poolName = key => ((M.plats || M.pools).find(p => p.key === key) || {}).name || key;
 const jaCo = s => /[^\x00-\x7f]/.test(s) || ["SNK", "SCE", "NEC", "BPS", "KID"].includes(s);   // 日本語にした会社（日本の会社）
 const textChoices = (ans, wrong) => shuffle([ans, ...wrong]).map(v => ({v, label: v}));
 // はずれの題名は、人気が近いゲームから（当てずっぽうで当たりにくく）
@@ -600,13 +701,13 @@ function makeQuestion(i) {
     }
     if (kind === "plat") {
       // 「レトロ全機種」なら出た機種、機種ごとのガチャなら「その機種のほかに」出た機種。はずれは同じ時代にあった機種
-      const mine = C.plats(c), here = P.key === "all" ? null : P.key, cand = mine.filter(k => k !== here);
+      const mine = C.plats(c), here = P.key === "all" ? null : P.src || P.key, cand = mine.filter(k => k !== here);
       if (!cand.length) continue;
       const ans = poolName(cand[randInt(cand.length)]);
       const era = p => !y || !p.years ? 99 : y < p.years[0] ? p.years[0] - y : Math.max(0, y - p.years[1]);
-      const wrong = shuffle(M.pools.filter(p => p.key !== "all" && !mine.includes(p.key))).sort((a, b) => era(a) - era(b)).slice(0, 3).map(p => p.name);
+      const wrong = shuffle(M.plats.filter(p => !mine.includes(p.key))).sort((a, b) => era(a) - era(b)).slice(0, 3).map(p => p.name);
       if (wrong.length < 3) continue;
-      return {kind, q: here ? `『${t}』は、${P.name}のほかにどの機種で出た？` : `『${t}』が出た機種は？`, answer: ans,
+      return {kind, q: here ? `『${t}』は、${P.plat || P.name}のほかにどの機種で出た？` : `『${t}』が出た機種は？`, answer: ans,
               choices: textChoices(ans, wrong), art: IMG(C.cover(c)), mosaic: true, info: `出た機種：${mine.map(poolName).join("・")}`};
     }
     if (kind === "older" && y) {
@@ -727,10 +828,13 @@ window.addEventListener("hashchange", () => { const k = hashPool(); if (k && (!P
   RARS = M.rarities;
   RARS.forEach(r => $("#f-rar").insertAdjacentHTML("beforeend", `<option>${r}</option>`));
   $("#built").textContent = `${M.built.slice(0, 4)}/${M.built.slice(4, 6)}/${M.built.slice(6, 8)}`;
+  splitArcade();
+  if (!S.seen) { S.seen = unlockedKeys(); save(); }
   renderPicker();
   renderPlans();
+  if (!S.helped) openHelp();   // はじめて来た人には、あそびかたを出す
   const k = hashPool();
   const ok = x => x && M.pools.some(p => p.key === x);
-  const start = ok(k) ? k : ok(S.pool) && !isLocked(S.pool) ? S.pool : unlockedKeys()[0];   // 開放していない機種では始めない
+  const start = ok(k) ? k : "all";   // ふだんは「開放した機種ぜんぶ」から（URLに機種があればその機種）
   selectPool(start, {keepHash: !k});
 })();

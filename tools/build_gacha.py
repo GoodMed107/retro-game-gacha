@@ -31,6 +31,7 @@ MODE = args[0] if args else "full"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 OK_TYPES = {0, 4, 8, 9, 10, 11}  # 本編・単独拡張・リメイク・リマスター・完全版・移植（DLCやバンドルは除く）
 POOL_MAX = 3000                   # 1機種あたりのカードの上限（人気上位から）
+WIKI_SHARDS = 64                  # ゲームの概要を何個のファイルに分けるか（カードを開いたときに1つだけ読む）
 JAPAN_ONLY = True                 # 日本で出ていないゲームを入れない
 
 # レア度（上から順に、人気上位の何%か）。合計で100%になるように最後は N
@@ -291,6 +292,7 @@ def main():
                 if key in live and c["pids"] & set(pids) and (not c["jprel"] or c["jprel"] & set(pids))]
         return keys or 0
     pools = []
+    written = set()
     for key, label, group, pids, *rest in POOLS:
         if pids:
             sel = picked[key][:POOL_MAX]
@@ -312,15 +314,36 @@ def main():
         rows = [[c["id"], c["name"], c["ja"], c["year"], c["cover"], plat(c["ps"]), c["genres"],
                  *quiz.get(c["id"], (0, 0, 0)), plats_of(c)] for c in sel]
         dump(OUT / "pool" / f"{key}.json", rows)
+        written.update(r[0] for r in rows)
         # 現役だった年（クイズで「その時代にあった機種」をはずれの選択肢にするため）。発売年の下から5%を始まりにする
         ys = sorted(c["year"] for c in sel if c["year"])
         years = [ys[len(ys) // 20], rest[0] if rest else ys[-1]] if ys else 0
         pools.append({"key": key, "name": label, "group": group, "n": len(rows), "cut": cuts(len(rows)), "years": years})
         print(f"  {label}: {len(rows)}枚  LR {pools[-1]['cut'][0]}枚")
 
+    # ゲームの概要（日本語版ウィキペディアの最初の段落。fetch_wiki.py が取った raw/wiki_ja.jsonl）→ data/wiki/0〜63.json
+    wiki_n = 0
+    wfile = find_raw("wiki_ja.jsonl")
+    if wfile:
+        def good(r):
+            """映画・漫画・ドラマなどの記事は使わない（最初のほうでゲームと言っていない記事）"""
+            head = r["x"][:100]
+            return "ゲーム" in head or not re.search(r"映画|漫画|ドラマ|放送|アニメ|小説", head)
+        shards = defaultdict(dict)
+        for r in load_jsonl(wfile):
+            if r.get("id") in written:
+                shards[r["id"] % WIKI_SHARDS][str(r["id"])] = [r["t"], r["x"]] if r.get("t") and good(r) else 0
+        (OUT / "wiki").mkdir()
+        for k in range(WIKI_SHARDS):
+            dump(OUT / "wiki" / f"{k}.json", {i: v for i, v in shards[k].items() if v})
+        wiki_n = sum(1 for v in shards.values() for x in v.values() if x)
+        print(f"ゲームの概要: {wiki_n}本（{len(written)}本のうち）")
+    else:
+        print("注意: wiki_ja.jsonl がないので、カードにゲームの概要は出ません（python fetch_wiki.py）")
+
     built = time.strftime("%Y%m%d%H%M%S")
     dump(OUT / "manifest.json", {"version": 1, "built": built, "mode": MODE,
-                                 "rarities": [r for r, _ in RARITIES], "rates": [p for _, p in RARITIES], "pools": pools,
+                                 "rarities": [r for r, _ in RARITIES], "rates": [p for _, p in RARITIES], "pools": pools, "wiki": WIKI_SHARDS if wiki_n else 0,
                                  "genres": {str(k): v for k, v in sorted(gnames.items())}})
     size = sum(f.stat().st_size for f in OUT.rglob("*.json"))
     print(f"出力 data/: {len(pools)}機種 / 合計 {size / 1e6:.1f}MB")

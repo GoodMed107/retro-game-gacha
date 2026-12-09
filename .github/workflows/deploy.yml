@@ -62,15 +62,29 @@ jobs:
           rm -rf tools/raw
           cd tools && python fetch_igdb.py
 
+      - name: build gacha data
+        run: cd tools && python build_gacha.py
+
+      # ゲームの概要（日本語版ウィキペディア）。まだ調べていないカードだけ調べて、もう一度ファイルを作る
+      # 失敗しても公開は止めない（前に取った分で作る）
+      - name: fetch Wikipedia summaries
+        id: wiki
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: cd tools && python fetch_wiki.py
+
+      - name: build gacha data (with summaries)
+        run: cd tools && python build_gacha.py
+
+      # 取ったデータ（IGDB・ウィキペディア）を次の回のためにとっておく
       - name: save IGDB data
-        if: steps.fetch.outcome == 'success'
+        if: steps.fetch.outcome == 'success' || steps.wiki.outputs.added == 'yes'
         uses: actions/cache/save@v4
         with:
           path: tools/raw
           key: igdb-raw-${{ github.run_id }}
-
-      - name: build gacha data
-        run: cd tools && python build_gacha.py
 
       # 公開するのは画面と data/ だけ（tools/ や元データは載せない）
       - name: collect site files
