@@ -6,6 +6,26 @@ const fmt = n => n.toLocaleString("ja-JP");
 const IMG = (id, size = "cover_big") => `https://images.igdb.com/igdb/image/upload/t_${size}/${id}.jpg`;
 const BUILD = document.body.dataset.build;
 
+// ---------- アクセスの集計（GoatCounter。クッキーなし・個人は特定しない） ----------
+// GC_CODE に goatcounter.com で作ったコードを入れると、公開したサイトだけで数える（手元の localhost では数えない）
+const GC_CODE = "retr-game-gacha";
+const GC_ON = !!GC_CODE && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+if (GC_ON) {
+  const sc = document.createElement("script");
+  sc.async = true; sc.src = "https://gc.zgo.at/count.js"; sc.dataset.goatcounter = `https://${GC_CODE}.goatcounter.com/count`;
+  document.head.appendChild(sc);
+}
+const TRACK_LOG = [];              // 送ったイベント（確かめる用）
+const trackSent = new Set();
+// ゲームのイベントを数える。once: ページを開いているあいだ1回だけ
+function track(path, title, {once = false} = {}) {
+  if (once) { if (trackSent.has(path)) return; trackSent.add(path); }
+  TRACK_LOG.push(path);
+  if (!GC_ON) return;
+  const send = () => window.goatcounter && window.goatcounter.count && window.goatcounter.count({path, title, event: true});
+  if (window.goatcounter && window.goatcounter.count) send(); else setTimeout(send, 3000);   // count.js がまだなら少し待つ
+}
+
 let M = null;                 // manifest.json
 let RARS = [];                // ["LR","UR","SSR","SR","R","N"]（レアな順）
 let P = null;                 // いまの機種 {key,name,group,n,cut,cards}
@@ -200,7 +220,7 @@ function renderPicker() {
       ${years.map((y, r) => `<div class="ty" style="grid-row:${r + 2}">${y}</div>`).join("")}
       ${[...cells].map(([at, ns]) => `<div class="tc" style="grid-area:${at}">${ns.map(node).join("")}</div>`).join("")}
     </div>`;
-  $$("#picker [data-key]").forEach(b => b.onclick = () => { closePicker(); selectPool(b.dataset.key); });
+  $$("#picker [data-key]").forEach(b => b.onclick = () => { closePicker(); selectPool(b.dataset.key); track(`pick/${b.dataset.key}`, `機種をえらんだ：${metaOf(b.dataset.key).name}`); });
   const all = M.pools.filter(p => p.key !== "all");
   $("#pool-count").textContent = `開放 ${all.filter(p => !isLocked(p.key)).length}/${all.length}`;
   $("#pool-new").hidden = !fresh.length;
@@ -262,7 +282,7 @@ function openNew(keys) {
   $("#new-modal").classList.add("on");
 }
 const closeNew = () => $("#new-modal").classList.remove("on");
-$("#nm-go").onclick = () => { closeNew(); $("nav button[data-tab=gacha]").click(); selectPool(newKey); scrollTo({top: 0, behavior: "smooth"}); };
+$("#nm-go").onclick = () => { closeNew(); track(`pick/${newKey}`, `機種をえらんだ：${metaOf(newKey).name}`); $("nav button[data-tab=gacha]").click(); selectPool(newKey); scrollTo({top: 0, behavior: "smooth"}); };
 $("#new-modal").addEventListener("click", e => { if (e.target.id === "new-modal" || e.target.closest(".close, #nm-close")) closeNew(); });
 // あそびかた
 const openHelp = () => { $("#help-modal").classList.add("on"); if (!S.helped) { S.helped = true; save(); } };
@@ -303,6 +323,7 @@ function announceUnlock(before) {
   const now = openCount();
   if (now <= before) return;
   const keys = order().slice(before, now);
+  keys.forEach(k => track(`unlock/${k}`, `開放：${metaOf(k).name}`));
   setTimeout(() => { openNew(keys); SE.UR(); }, 1300);
   renderPicker();
   if (P.key === "all") $("#m-sub").textContent = `開放した機種がふえた！つぎに回すと${now}機種がまざる`;
@@ -360,6 +381,9 @@ async function pull(plan) {
   picks.forEach(i => { const c = P.cards[i], id = C.id(c); ownTargets(c).forEach(k => { const o = ownOf(k); o[id] = (o[id] || 0) + 1; }); });
   S.pulls[P.key] = (S.pulls[P.key] || 0) + n; S.maxRoll = Math.max(S.maxRoll || 0, n); save();
   last = picks;
+  if (n === 1) track("pull/1", "1回まわした（ページごとに1回だけ数える）", {once: true});
+  else track(`pull/${n}`, `${n}連をまわした`);
+  picks.filter(i => rarOf(i) === "LR").forEach(() => track("rare/LR", "LRが出た"));
   const best = picks.map(rarOf).reduce((b, r) => rank(r) < rank(b) ? r : b);
 
   setBusy(true);
@@ -539,6 +563,7 @@ function shareText() {
 }
 $("#share-x").onclick = () => {
   if (!last.length) return;
+  track("share/x", "結果をXにポスト");
   const u = new URL("https://x.com/intent/post");
   u.searchParams.set("text", shareText());
   if (siteURL()) u.searchParams.set("url", siteURL());
@@ -641,7 +666,7 @@ async function makeImage() {
     $("#image-status").textContent = "画像を作れませんでした：" + err.message;
   }
 }
-$("#make-image").onclick = makeImage;
+$("#make-image").onclick = () => { track("share/image", "結果の画像を作った"); makeImage(); };
 $("#share-image").onclick = async () => {
   if (!imageBlob) return;
   try {
@@ -829,6 +854,7 @@ function answerQuiz(btn) {
   const ok = btn.dataset.v === Q.answer, c = P.cards[Q.i];
   S.quiz = S.quiz || {asked: 0, correct: 0};
   S.quiz.asked++; if (ok) S.quiz.correct++;
+  track("quiz/play", "クイズに答えた（ページごとに1回だけ数える）", {once: true});
   S.qrun = ok ? (S.qrun || 0) + 1 : 0; S.qbest = Math.max(S.qbest || 0, S.qrun);   // 続けて正解した数
   save();
   $$("#quiz .q-ch").forEach((b, k) => {
@@ -975,6 +1001,8 @@ async function checkAch({first = false} = {}) {
     renderTitle();
     if (first && got.length > 2) achPop(`🏆 これまでの記録で実績を${got.length}こ達成！`, `称号が${got.length}こふえた · +${fmt(pt)}pt`);
     else got.forEach(a => achPop(`🏆 実績「${a.t}」を達成！`, `${a.d} · +${fmt(a.pt)}pt`));
+    if (first && got.length > 2) track("ach/bulk", "これまでの記録で実績をまとめて達成");
+    else got.forEach(a => track(`ach/${a.id}`, `実績：${a.t}`));
     if ($("nav button.on").dataset.tab === "ach") renderAch();
   } finally { achBusy = false; }
 }
@@ -1056,5 +1084,6 @@ window.addEventListener("hashchange", () => { const k = hashPool(); if (k && (!P
   const start = ok(k) ? k : "all";   // ふだんは「開放した機種ぜんぶ」から（URLに機種があればその機種）
   selectPool(start, {keepHash: !k});
   renderTitle();
-  setTimeout(() => checkAch({first: true}), 1500);   // これまでの記録で達成している実績
+  setTimeout(() => checkAch({first: true}), 1500);
+  $("#gc-note").hidden = !GC_ON;   // これまでの記録で達成している実績
 })();

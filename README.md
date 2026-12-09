@@ -78,6 +78,23 @@ python build_gacha.py
 1. Settings → Secrets and variables → Actions → New repository secret で `IGDB_CLIENT_ID` と `IGDB_CLIENT_SECRET`（12 GAME CHALLENGE と同じ値でよい）
 2. Settings → Pages → Build and deployment の Source を「GitHub Actions」
 
+## アクセスの集計（GoatCounter）
+
+`app.js` の先頭の `GC_CODE` に goatcounter.com で作ったコードを入れると、公開したサイトでだけ数える（localhost では数えない。クッキーなし）。入れるとフッターに集計のお知らせが出る。ページを開いた数は自動で、ほかにゲームのイベントを数える（`track()`）：
+
+| パス | いつ |
+|---|---|
+| `pull/1` | 1回まわした（ページを開いているあいだ1回だけ。全部数えると多すぎるので） |
+| `pull/10`・`pull/30`・`pull/100` | まとめて回した（毎回） |
+| `rare/LR` | LRが出た |
+| `pick/機種` | 機種を自分でえらんだ |
+| `unlock/機種` | 機種が開放された（どこまで進む人がいるか） |
+| `ach/実績のid` | 実績を達成（ページを開いたときにまとめて達成したら `ach/bulk` 1つだけ） |
+| `quiz/play` | クイズに答えた（ページごとに1回） |
+| `share/x`・`share/image` | 結果をXにポスト／画像を作った |
+
+送ったイベントは `TRACK_LOG` に入るので、ブラウザのコンソールで確かめられる。
+
 ## ファイル
 - `index.html` / `style.css` / `app.js` … 画面（ゲームガチャと同じもの。名前・見た目・保存キーだけ違う。style.css の最後にレトロ用の見た目）
 - `tools/fetch_igdb.py` … IGDBから取得 → `tools/raw/`
