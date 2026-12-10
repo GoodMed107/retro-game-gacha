@@ -90,7 +90,7 @@ jobs:
       - name: collect site files
         run: |
           mkdir _site
-          cp index.html style.css app.js _site/
+          cp index.html style.css app.js ogp.png _site/
           cp -r data _site/data
           du -sh _site
 
